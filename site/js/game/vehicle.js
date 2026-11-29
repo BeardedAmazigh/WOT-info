@@ -5,6 +5,15 @@ import { MAP } from './world.js';
 // ---------------------------------------------------------------- vehicle catalogue (original designs)
 // armour in mm; slopes come from the actual plate geometry, so effective thickness depends on impact angle.
 export const SPECS = {
+  td: {
+    name: 'Fury tank destroyer', team: 1, paint: 'enemy', hp: 1250,
+    dims: { L: 7.0, W: 3.5, H: 1.35, trackW: 0.6, wheelR: 0.36, wheels: 6, ufp: 26, tl: 3.4, tw: 3.0, th: 0.9, tx: 0.55, turret: 'casemate', gunLen: 6.2, gunR: 0.11 },
+    armor: { ufp: 200, lfp: 80, belly: 20, roof: 25, rear: 30, side: 55, track: 25, tfront: 240, tside: 70, trear: 35, troof: 25, mantlet: 270 },
+    maxF: 13, maxR: 6, accel: 3.4, turn: 3, yaw: 0.7, view: 370, camo: 0.5, camoMove: 0.55, fireCamo: 0.55,
+    turretSpeed: 0.55, elevSpeed: 0.4, elev: [-0.15, 0.3], traverse: 0.21,
+    reload: 7.5, aimTime: 1.5, disp: 0.2,
+    ammo: { AP: { dmg: 440, pen: 300, speed: 380 }, HE: { dmg: 560, pen: 70, speed: 250, splash: 8.5 } },
+  },
   player: {
     name: 'Strider MBT', team: 0, paint: 'nato', hp: 1900,
     dims: { L: 7.4, W: 3.7, H: 1.55, trackW: 0.62, wheelR: 0.34, wheels: 7, ufp: 12, tl: 3.9, tw: 2.9, th: 0.72, tx: 0.15, turret: 'wedge', gunLen: 5.6, gunR: 0.1 },
@@ -40,6 +49,7 @@ export const SPECS = {
 };
 
 const TURRETS = {
+  casemate: [[-0.55, -0.5], [0.42, -0.5], [0.55, -0.38], [0.55, 0.38], [0.42, 0.5], [-0.55, 0.5]],
   wedge: [[-0.62, -0.42], [0.18, -0.52], [0.62, -0.12], [0.5, 0], [0.62, 0.12], [0.18, 0.52], [-0.62, 0.42]],
   box: [[-0.5, -0.42], [0.32, -0.45], [0.5, -0.22], [0.5, 0.22], [0.32, 0.45], [-0.5, 0.42]],
   round: [[-0.5, -0.33], [-0.15, -0.5], [0.3, -0.45], [0.5, -0.17], [0.5, 0.17], [0.3, 0.45], [-0.15, 0.5], [-0.5, 0.33]],
@@ -247,16 +257,19 @@ function buildModel(spec, team) {
     proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', body, true).position.set((tx0 + tx1) / 2, R, zc);
   });
 
-  // Turret
+  // Turret (or, for tank destroyers, a fixed casemate with a small traversing gun mount)
+  const casemate = d.turret === 'casemate';
   const turret = new THREE.Group();
   turret.position.set(d.tx, H, 0);
   body.add(turret);
+  const housing = casemate ? new THREE.Group() : turret;
+  if (casemate) { housing.position.set(d.tx, H, 0); body.add(housing); }
   const poly = TURRETS[d.turret].map(([x, z]) => [x * d.tl, z * d.tw]);
   const tShape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
   const cast = d.turret === 'round';
   const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th, bevelEnabled: true, bevelThickness: cast ? 0.14 : 0.05, bevelSize: cast ? 0.12 : 0.05, bevelSegments: cast ? 4 : 1, curveSegments: 6 });
   tGeo.rotateX(-Math.PI / 2);
-  add(tGeo, paint, turret);
+  add(tGeo, paint, housing);
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length];
@@ -265,40 +278,42 @@ function buildModel(spec, team) {
     if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
     const len = Math.hypot(nx, nz);
     const zone = nx / len > 0.6 ? 'tfront' : nx / len < -0.6 ? 'trear' : 'tside';
-    proxy(quad([a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], d.th, b[1]], [a[0], d.th, a[1]]), zone, turret);
+    proxy(quad([a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], d.th, b[1]], [a[0], d.th, a[1]]), zone, housing);
   });
   const roof = new THREE.ShapeGeometry(tShape).rotateX(-Math.PI / 2);
   roof.translate(0, d.th, 0);
-  proxy(roof, 'troof', turret);
+  proxy(roof, 'troof', housing);
   const front = Math.max(...poly.map((p) => p[0]));
-  add(new THREE.BoxGeometry(0.42, d.th * 0.62, d.tw * 0.26), paint, turret, [front - 0.05, d.th * 0.45, 0]);
-  proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(front - 0.03, d.th * 0.45, 0);
-  const cup = add(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 12), paint, turret, [-d.tl * 0.15, d.th + 0.1, -d.tw * 0.2]);
+  if (casemate) turret.position.set(d.tx + front, H, 0);
+  const tf = casemate ? 0 : front;
+  add(new THREE.BoxGeometry(0.42, d.th * 0.62, d.tw * 0.26), paint, turret, [tf - 0.05, d.th * 0.45, 0]);
+  proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(tf - 0.03, d.th * 0.45, 0);
+  const cup = add(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 12), paint, housing, [-d.tl * 0.15, d.th + 0.1, -d.tw * 0.2]);
   add(new THREE.BoxGeometry(0.1, 0.08, 0.18), M.glass, cup, [0.2, 0.02, 0]);
-  add(new THREE.BoxGeometry(0.36, 0.22, 0.3), paint, turret, [d.tl * 0.2, d.th + 0.08, d.tw * 0.28]);
-  for (const sgn of [-1, 1]) add(new THREE.BoxGeometry(d.tl * 0.5, 0.08, 0.03), markMat, turret, [-d.tl * 0.1, d.th * 0.6, sgn * (d.tw * 0.5 + 0.02)]);
+  add(new THREE.BoxGeometry(0.36, 0.22, 0.3), paint, housing, [d.tl * 0.2, d.th + 0.08, d.tw * 0.28]);
+  for (const sgn of [-1, 1]) add(new THREE.BoxGeometry(d.tl * 0.5, 0.08, 0.03), markMat, housing, [-d.tl * 0.1, d.th * 0.6, sgn * (d.tw * 0.5 + 0.02)]);
   for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; add(new THREE.BoxGeometry(0.07, 0.07, 0.09), M.glass, cup, [Math.cos(a) * 0.23, 0.07, Math.sin(a) * 0.23], false); }
-  const mg = new THREE.Group(); mg.position.set(-d.tl * 0.15, d.th + 0.26, d.tw * 0.04); turret.add(mg);
+  const mg = new THREE.Group(); mg.position.set(-d.tl * 0.15, d.th + 0.26, d.tw * 0.04); housing.add(mg);
   add(new THREE.BoxGeometry(0.34, 0.1, 0.1), M.dark, mg, [0.1, 0, 0]);
   add(cylX(0.022, 0.022, 0.75, 6), M.steel, mg, [0.62, 0.02, 0], false);
-  if (d.turret !== 'round') for (const sg of [-1, 1]) for (let k = 0; k < 4; k++) {
-    const tube = add(new THREE.CylinderGeometry(0.045, 0.045, 0.24, 8), M.dark, turret, [front - d.tl * 0.38 - k * 0.11, d.th * 0.75, sg * (d.tw * 0.5 + 0.02)]);
+  if (d.turret !== 'round' && !casemate) for (const sg of [-1, 1]) for (let k = 0; k < 4; k++) {
+    const tube = add(new THREE.CylinderGeometry(0.045, 0.045, 0.24, 8), M.dark, housing, [front - d.tl * 0.38 - k * 0.11, d.th * 0.75, sg * (d.tw * 0.5 + 0.02)]);
     tube.rotation.set(sg * 0.7, 0, -0.45);
   }
   if (d.turret !== 'round') {
     const bx = Math.min(...poly.map((p) => p[0])) - 0.3, bw = d.tw * 0.8;
     for (const [x, y, z, w, h, dd] of [[bx, d.th * 0.5, 0, 0.05, 0.05, bw], [bx, d.th * 0.05, 0, 0.05, 0.05, bw], [bx + 0.3, d.th * 0.05, bw / 2, 0.6, 0.05, 0.05], [bx + 0.3, d.th * 0.05, -bw / 2, 0.6, 0.05, 0.05],
       [bx + 0.3, d.th * 0.5, bw / 2, 0.6, 0.05, 0.05], [bx + 0.3, d.th * 0.5, -bw / 2, 0.6, 0.05, 0.05], [bx, d.th * 0.27, bw / 2, 0.05, d.th * 0.45, 0.05], [bx, d.th * 0.27, -bw / 2, 0.05, d.th * 0.45, 0.05]])
-      add(new THREE.BoxGeometry(w, h, dd), M.dark, turret, [x, y, z]);
-    add(new THREE.BoxGeometry(0.5, d.th * 0.3, bw * 0.7), M.enemy === paint ? M.dark : M.dark, turret, [bx + 0.3, d.th * 0.2, 0]); // stowed kit
+      add(new THREE.BoxGeometry(w, h, dd), M.dark, housing, [x, y, z]);
+    add(new THREE.BoxGeometry(0.5, d.th * 0.3, bw * 0.7), M.enemy === paint ? M.dark : M.dark, housing, [bx + 0.3, d.th * 0.2, 0]); // stowed kit
   }
-  if (spec.key === 'light' || d.gunR < 0.07) add(new THREE.BoxGeometry(0.42, 0.05, 0.42), paint, turret, [d.tl * 0.05, d.th + 0.22, -d.tw * 0.22]).rotation.x = -0.9;
+  if (spec.key === 'light' || d.gunR < 0.07) add(new THREE.BoxGeometry(0.42, 0.05, 0.42), paint, housing, [d.tl * 0.05, d.th + 0.22, -d.tw * 0.22]).rotation.x = -0.9;
   const ant = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-d.tl * 0.45, d.th, d.tw * 0.3), new THREE.Vector3(-d.tl * 0.5, d.th + 1.8, d.tw * 0.3)]), new THREE.LineBasicMaterial({ color: 0x222222 }));
-  turret.add(ant);
+  housing.add(ant);
 
   // Gun: elevation pivot -> recoiling barrel
   const gun = new THREE.Group();
-  gun.position.set(front + 0.1, d.th * 0.45, 0);
+  gun.position.set(tf + 0.1, d.th * 0.45, 0);
   turret.add(gun);
   const barrel = new THREE.Group();
   gun.add(barrel);
@@ -323,7 +338,8 @@ function buildModel(spec, team) {
 
   // Fewer draw calls: merge the static parts of each moving group by material.
   const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...mergeGroup(turret, [gun], H), ...mergeGroup(body, [turret], 0)];
-  return { root, body, turret, gun, barrel, muzzle, proxies, visuals: merged, tracks, wheels, paint };
+  const trackMeshes = tracks.map((tm) => merged.find((m) => m.material === tm));
+  return { root, body, turret, gun, barrel, muzzle, proxies, visuals: merged, tracks, trackMeshes, wheels, paint, trackEnds: [tx0, tx1, R] };
 }
 
 function mergeGroup(group, keep, yOff = 0) {
@@ -363,6 +379,7 @@ function mergeGroup(group, keep, yOff = 0) {
 
 // ---------------------------------------------------------------- vehicle simulation
 const G = 9.81;
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9], 5: [1.08, 1.05] }; // [speed factor, traction]
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
 
@@ -386,6 +403,9 @@ export class Vehicle {
     this.hp = this.spec.hp;
     this.stats = { damage: 0, kills: 0, blocked: 0, hits: 0, shots: 0, received: 0 };
     this.lastFire = -99;
+    this.tracksBroken = [false, false];
+    this.trackRepairAt = 0;
+    this.kitReadyAt = 0;
     this.spottedBy = [0, 0]; // time until which each team sees this vehicle
     this.alive = true;
     this.reloadLeft = 0;
@@ -408,6 +428,10 @@ export class Vehicle {
     const fwd = this.forward(), rgt = this.right();
     const gt = GROUND[w.groundAt(this.pos.x, this.pos.z)] || GROUND[0];
     let { throttle: th, steer } = this.alive ? this.input : { throttle: 0, steer: 0 };
+    // car-like reverse: backing up while steering left swings the tank toward its left
+    if (this.input.carReverse && (th < 0 || (th === 0 && this.speed < -1))) steer = -steer;
+    const immobile = this.tracksBroken[0] || this.tracksBroken[1];
+    if (immobile) { th = 0; steer = 0; if (this.game.time >= this.trackRepairAt) this.repairTracks(); }
 
     // --- forward speed has inertia (engine, brakes, slope, ground)
     const hf = w.heightAt(this.pos.x + fwd.x * d.L * 0.45, this.pos.z + fwd.z * d.L * 0.45);
@@ -534,14 +558,17 @@ export class Vehicle {
     const rawPitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z));
     const pitch = Math.max(s.elev[0], Math.min(s.elev[1], rawPitch));
     this.elevNeed = rawPitch < s.elev[0] - 0.005 ? -1 : rawPitch > s.elev[1] + 0.005 ? 1 : 0; // -1: needs more depression
-    const dYaw = Math.atan2(Math.sin(yaw - this.turretYaw), Math.cos(yaw - this.turretYaw));
+    let wantYaw = yaw;
+    this.arcNeed = 0;
+    if (s.traverse) { if (yaw > s.traverse) { wantYaw = s.traverse; this.arcNeed = 1; } else if (yaw < -s.traverse) { wantYaw = -s.traverse; this.arcNeed = -1; } }
+    const dYaw = Math.atan2(Math.sin(wantYaw - this.turretYaw), Math.cos(wantYaw - this.turretYaw));
     const stepY = s.turretSpeed * dt;
     const prev = this.turretYaw;
     this.turretYaw += Math.max(-stepY, Math.min(stepY, dYaw));
     this.turretRate = dt > 0 ? (this.turretYaw - prev) / dt : 0;
     const stepP = s.elevSpeed * dt;
     this.gunPitch += Math.max(-stepP, Math.min(stepP, pitch - this.gunPitch));
-    this.aimError = Math.abs(dYaw) + Math.abs(pitch - this.gunPitch);
+    this.aimError = Math.abs(wrapA(yaw - this.turretYaw)) + Math.abs(pitch - this.gunPitch);
     this.elevLimited = pitch === s.elev[0] || pitch === s.elev[1];
   }
 
@@ -568,6 +595,28 @@ export class Vehicle {
     this.pitchV += 0.6 * Math.cos(this.turretYaw);
     this.rollV -= 0.6 * Math.sin(this.turretYaw);
     return { origin, dir: dir.clone(), vel: dir.multiplyScalar(am.speed), ammoType: this.ammo, ammo: am, owner: this };
+  }
+
+  /** A hit on the drive sprocket or idler knocks the track off: the hull can't move until repaired. */
+  breakTrack(side) {
+    if (!this.alive) return;
+    const fresh = !this.tracksBroken[side];
+    this.tracksBroken[side] = true;
+    this.trackRepairAt = this.game.time + 15;   // crew repairs it on their own after 15 s
+    if (this.trackMeshes[side]) this.trackMeshes[side].visible = false;
+    if (fresh) this.game.onDetrack?.(this, side);
+  }
+  repairTracks() {
+    this.tracksBroken = [false, false];
+    this.trackMeshes.forEach((m) => m && (m.visible = true));
+  }
+  get immobile() { return this.tracksBroken[0] || this.tracksBroken[1]; }
+  /** Repair kit: instant fix, then a 30 s cooldown. */
+  useKit() {
+    if (!this.alive || !this.immobile || this.game.time < this.kitReadyAt) return false;
+    this.repairTracks();
+    this.kitReadyAt = this.game.time + 30;
+    return true;
   }
 
   damage(amount) {

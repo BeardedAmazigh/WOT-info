@@ -32,17 +32,18 @@ class AI {
     this.stuck = 0; this.unstick = 0;
     this.range = { light: 70, medium: 105, heavy: 85, player: 100 }[v.key] || 90;
     this.skill = { light: 1.25, medium: 1, heavy: 0.85, player: 1 }[v.key] || 1;
-    this.role = v.key === 'light' ? 'scout' : Math.random() < 0.4 ? 'cap' : 'fight';
+    this.role = v.key === 'light' ? 'scout' : v.key === 'td' ? 'sniper' : Math.random() < 0.4 ? 'cap' : 'fight';
     // personal spot inside the circle so cappers don't stack
     const a = Math.random() * Math.PI * 2, r = Math.random() * CAP_R * 0.55;
     this.capSpot = new THREE.Vector3(CAP.x + Math.cos(a) * r, 0, CAP.y + Math.sin(a) * r);
     this.firstShot = game.time + 3 + Math.random() * 3;
-    if (this.role === 'scout') this.bush = this.pickBush();
+    if (this.role === 'scout') this.bush = this.pickBush(40, 220);
+    if (this.role === 'sniper') this.bush = this.pickBush(160, 330);
   }
   /** A bush on the forward edge of our half, to sit in and spot from. */
-  pickBush() {
+  pickBush(near, far) {
     const v = this.v, dirZ = v.team === 0 ? -1 : 1;
-    const cands = this.g.world.bushes.filter((b) => (b.z - CAP.y) * -dirZ > 40 && (b.z - CAP.y) * -dirZ < 220 && Math.abs(b.x) < 320);
+    const cands = this.g.world.bushes.filter((b) => (b.z - CAP.y) * -dirZ > near && (b.z - CAP.y) * -dirZ < far && Math.abs(b.x) < 320);
     if (!cands.length) return null;
     const b = cands[Math.floor(Math.random() * cands.length)];
     return new THREE.Vector3(b.x, 0, b.z);
@@ -58,6 +59,7 @@ class AI {
   update(dt) {
     const v = this.v, g = this.g;
     if (!v.alive) return;
+    if (v.immobile) { this.kitT = (this.kitT || 0) + dt; if (this.kitT > 1.5) { v.useKit(); this.kitT = 0; } } else this.kitT = 0;
     this.scanT -= dt;
     if (this.scanT <= 0) { this.scanT = 0.4; this.pickTarget(); }
     const T = this.target && this.target.alive ? this.target : null;
@@ -89,13 +91,14 @@ class AI {
     if (defend) target = this.capSpot;
     else if (T && this.los) {
       const dirTo = to.clone().normalize(), perp = new THREE.Vector3(-dirTo.z, 0, dirTo.x);
-      if (this.role === 'cap' && dCap < CAP_R * 0.8) { throttle = 0; faceDir = dirTo; }
+      if (v.spec.traverse) { throttle = dist < 90 ? -0.6 : 0; faceDir = dirTo; }   // TD: swing the hull, keep distance
+      else if (this.role === 'cap' && dCap < CAP_R * 0.8) { throttle = 0; faceDir = dirTo; }
       else if (v.key === 'light') target = T.pos.clone().addScaledVector(perp, this.strafe * 55).addScaledVector(dirTo, -this.range * 0.6);
       else if (dist > this.range + 25) target = T.pos;
       else if (dist < this.range - 30) { throttle = -0.7; faceDir = dirTo; }
       else if (v.key === 'medium') { target = v.pos.clone().addScaledVector(perp, this.strafe * 30); throttle = 0.6; }
       else { throttle = 0; faceDir = dirTo; }
-    } else if (this.role === 'scout' && this.bush && !this.lastSeen) {
+    } else if ((this.role === 'scout' || this.role === 'sniper') && this.bush && (!this.lastSeen || this.role === 'sniper')) {
       if (Math.hypot(this.bush.x - v.pos.x, this.bush.z - v.pos.z) < 2.5) { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
       else target = this.bush;
     } else if (this.role === 'cap' || !this.lastSeen) {
@@ -121,8 +124,8 @@ class AI {
     let steer = 0;
     if (faceDir) {
       const want = Math.atan2(-faceDir.z, faceDir.x) + (v.key === 'heavy' && !v.elevNeed ? 0.35 * this.strafe : 0);
-      steer = Math.max(-1, Math.min(1, -wrap(want - v.heading) * 2.5));
-      if (Math.abs(steer) < 0.15) steer = 0;
+      if (v.spec.traverse && Math.abs(wrap(want - v.heading)) < 0.12) faceDir = null;
+      if (faceDir) { steer = Math.max(-1, Math.min(1, -wrap(want - v.heading) * 2.5)); if (Math.abs(steer) < 0.15) steer = 0; }
     }
     if (!faceDir && target) {
       if (Math.hypot(target.x - v.pos.x, target.z - v.pos.z) < 6) { throttle = 0; }
@@ -344,6 +347,7 @@ class Game {
         <div class="g-camo"></div>
         <div class="g-board" hidden></div>
         <canvas class="g-minimap" width="180" height="180"></canvas>
+        <div class="g-tankview"><canvas width="150" height="150"></canvas><div class="g-kit"></div></div>
         <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/></svg><span class="g-xinfo"></span></div>
         <div class="g-dot"></div>
         <div class="g-msgs"></div>
@@ -363,6 +367,7 @@ class Game {
           <div class="g-stick"><i></i></div>
           <button class="g-fire" type="button">FIRE</button>
           <button class="g-scopebtn" type="button">SCOPE</button>
+          <button class="g-repairbtn" type="button">REPAIR</button>
         </div>
       </div>
       <div class="g-menu" hidden></div>`;
@@ -370,7 +375,7 @@ class Game {
     const $ = (s) => shell.querySelector(s);
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
-      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
@@ -383,12 +388,12 @@ class Game {
   }
 
   drawPicker() {
-    const keys = ['player', 'light', 'medium', 'heavy'];
+    const keys = ['player', 'light', 'medium', 'heavy', 'td'];
     const stat = (k) => {
       const s = SPECS[k], ap = s.ammo.AP;
       return {
         armour: (s.armor.tfront + s.armor.ufp * 1.6 + s.armor.side) / (270 + 130 * 1.6 + 90),
-        fire: ((ap.dmg * 60) / s.reload) / ((360 * 60) / 4.2) * 0.6 + (ap.pen / 270) * 0.4,
+        fire: (((ap.dmg * 60) / s.reload) / ((360 * 60) / 4.2)) * 0.45 + (ap.pen / 300) * 0.35 + (0.2 / s.disp) * 0.2,
         mobility: (s.maxF / 20) * 0.6 + (s.yaw / 1.25) * 0.4,
         hp: s.hp / 1900,
       };
@@ -398,7 +403,7 @@ class Game {
       const st = stat(k), sp = SPECS[k];
       const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
       return `<button type="button" class="g-pcard ${k === this.selectedKey ? 'on' : ''}" data-k="${k}" role="radio" aria-checked="${k === this.selectedKey}">
-        <b>${sp.name}</b><small>${{ player: 'Main battle tank', light: 'Light · scout', medium: 'Medium', heavy: 'Heavy' }[k]} · ${sp.hp} HP</small>
+        <b>${sp.name}</b><small>${{ player: 'Main battle tank', light: 'Light · scout', medium: 'Medium', heavy: 'Heavy', td: 'Tank destroyer · sniper' }[k]} · ${sp.hp} HP</small>
         ${bar('Armour', st.armour)}${bar('Firepower', st.fire)}${bar('Mobility', st.mobility)}</button>`;
     }).join('');
     el.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
@@ -441,6 +446,7 @@ class Game {
         <small>${(c.binds[a] || []).slice(1).map((k) => c.label(k)).join(' · ')}</small></div>`).join('')}</div>
       <label class="g-row"><span>Mouse sensitivity <b class="g-sensv">${c.sens.toFixed(1)}×</b></span><input class="g-sens" type="range" min="0.3" max="3" step="0.1" value="${c.sens}"></label>
       <label class="g-row g-check"><input class="g-inv" type="checkbox" ${c.invertY ? 'checked' : ''}><span>Invert vertical aim</span></label>
+      <label class="g-row g-check"><input class="g-rev" type="checkbox" ${c.carReverse ? 'checked' : ''}><span>Car-style reverse steering (reverse + left backs toward the left)</span></label>
       <div class="g-menu-btns"><button class="btn" data-x="reset" type="button">Reset to defaults</button><button class="btn primary" data-x="close" type="button">Done</button></div>
     </div>`;
     el.hidden = false;
@@ -448,6 +454,7 @@ class Game {
     el.querySelectorAll('[data-bind]').forEach((b) => b.addEventListener('click', () => { this.rebinding = b.dataset.bind; this.openControls(); }));
     el.querySelector('.g-sens').addEventListener('input', (e) => { c.sens = +e.target.value; c.save(); el.querySelector('.g-sensv').textContent = `${c.sens.toFixed(1)}×`; });
     el.querySelector('.g-inv').addEventListener('change', (e) => { c.invertY = e.target.checked; c.save(); });
+    el.querySelector('.g-rev').addEventListener('change', (e) => { c.carReverse = e.target.checked; c.save(); });
     el.querySelector('[data-x="reset"]').addEventListener('click', () => { c.reset(); this.rebinding = null; this.refreshLabels(); this.openControls(); });
     el.querySelector('[data-x="close"]').addEventListener('click', () => this.closeControls());
   }
@@ -497,7 +504,7 @@ class Game {
     this.ui.ammo.forEach((b) => { const am = this.player.spec.ammo[b.dataset.ammo]; b.querySelector('small').textContent = b.dataset.ammo === 'AP' ? `${am.pen} mm` : `${am.dmg} dmg`; });
     this.ui.dlog.innerHTML = '';
     this.player.ammo = 'AP';
-    const lineups = [['light', 'medium', 'heavy', 'medium', 'light', 'medium'], ['light', 'medium', 'heavy', 'medium', 'heavy', 'light', 'medium']];
+    const lineups = [['light', 'medium', 'heavy', 'td', 'medium', 'td'], ['light', 'medium', 'heavy', 'td', 'heavy', 'light', 'td']];
     const slots = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24]]];
     for (const team of [0, 1]) {
       const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
@@ -608,7 +615,8 @@ class Game {
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
-        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('repair')}</td><td>Repair kit (fixes a broken track, 30 s cooldown)</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <p>Tank destroyers have a fixed casemate: the gun only swings ±12°, so turn the hull to aim. They hit hardest, aim best and hide best, but reload slowly and have weak sides. A hit on a tank's front or rear wheel knocks its track off and immobilises it until repaired (automatically after 15 s, or instantly with the repair kit).</p>
         <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (more tanks inside = faster, up to 3; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
@@ -700,6 +708,7 @@ class Game {
       if (acts.includes('mute')) this.audio.setMuted(!this.audio.muted);
       if (acts.includes('pause')) this.pause();
       if (acts.includes('board')) this.showBoard(true);
+      if (acts.includes('repair')) this.playerRepair();
     }, true);
     on(window, 'keyup', (e) => { this.controls.release(e); if (this.controls.actionsFor(e).includes('board')) this.showBoard(false); });
     on(window, 'blur', () => this.controls.clear());
@@ -748,6 +757,7 @@ class Game {
       on(this.shell, 'pointermove', (e) => { if (e.pointerId !== aimId) return; this.look((e.clientX - lx) * 1.6, (e.clientY - ly) * 1.6); lx = e.clientX; ly = e.clientY; });
       on(this.shell, 'pointerup', (e) => { if (e.pointerId === aimId) aimId = null; });
       on(this.shell.querySelector('.g-fire'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerFire(); });
+      on(this.shell.querySelector('.g-repairbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerRepair(); });
       on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.setSniper(!this.sniper); if (this.sniper) this.zoom = 2; });
     }
   }
@@ -758,6 +768,12 @@ class Game {
     if (l > 1) { x /= l; y /= l; }
     this.stick.x = x; this.stick.y = y;
     this.ui.knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+  }
+  playerRepair() {
+    const p = this.player;
+    if (!p.alive) return;
+    if (p.useKit()) { this.msg('TRACKS REPAIRED', 'saved'); this.audio.reload(); }
+    else if (p.immobile) this.msg(`REPAIR KIT READY IN ${Math.ceil(p.kitReadyAt - this.time)} s`, 'nopen');
   }
   nextSpectate() {
     const allies = this.vehicles.filter((v) => v.team === 0 && v.alive && v !== this.player);
@@ -855,6 +871,18 @@ class Game {
       if (kind !== 'pen' && s.owner.team !== v.team) v.stats.blocked += s.ammo.dmg;
     };
 
+    // hits on the drive sprocket or idler knock the track off
+    if (zone === 'track') {
+      const lp = v.body.worldToLocal(p.clone()), [tx0, tx1, R] = v.trackEnds;
+      if (lp.x > tx1 - R * 1.4 || lp.x < tx0 + R * 1.4) {
+        const side = lp.z > 0 ? 1 : 0, was = v.tracksBroken[side];
+        v.breakTrack(side);
+        if (!was) {
+          if (mine) { this.msg('TRACKED!', 'pen'); this.dlog('out', 'pen', v, 'TRACK DESTROYED', 0); }
+          else if (v === this.player) { this.msg(`TRACK DESTROYED — PRESS ${this.controls.primary('repair')} TO REPAIR`, 'hurt'); this.dlog('in', 'pen', s.owner, 'TRACK DESTROYED', 0); }
+        }
+      }
+    }
     if (s.ammoType === 'AP') {
       if (proxy.userData.spaced) {
         s.pen -= eff;
@@ -995,7 +1023,7 @@ class Game {
     const bush = this.world.bushCamo(v.pos.x, v.pos.z), tree = this.world.fallenCamo(v.pos.x, v.pos.z);
     c += bush + tree;
     const fired = this.time - v.lastFire < 4;
-    if (fired) c *= 0.3;
+    if (fired) c *= s.fireCamo || 0.3;
     v.camoInfo = { value: Math.min(0.9, c), moving, bush: bush > 0, tree: tree > 0, fired };
     return v.camoInfo.value;
   }
@@ -1053,6 +1081,7 @@ class Game {
     if (this.stick && this.stick.id !== null) { th = -this.stick.y; st = this.stick.x; if (Math.abs(th) < 0.2) th = 0; }
     p.input.throttle = th;
     p.input.steer = st;
+    p.input.carReverse = c.carReverse;
     p.input.aim = this.aimPoint;
   }
 
@@ -1248,6 +1277,55 @@ class Game {
     g.restore();
   }
 
+  /** Top-down view of your tank: hull always points up; turret, camera and turning shown relative to it. */
+  drawTankView() {
+    const p = this.player, cv = this.ui.tankview, g = cv.getContext('2d'), S = cv.width, c = S / 2;
+    g.clearRect(0, 0, S, S);
+    g.fillStyle = 'rgba(10,11,9,0.55)'; g.beginPath(); g.arc(c, c, c - 2, 0, 6.283); g.fill();
+    g.strokeStyle = 'rgba(255,174,26,0.35)'; g.lineWidth = 1; g.stroke();
+    const d = p.spec.dims, k = (S * 0.36) / d.L, hl = d.L * k, hw = d.W * k;
+    g.save(); g.translate(c, c);
+    // camera direction cone
+    const rel = wrap(this.camYaw - p.heading);
+    g.save(); g.rotate(-rel);
+    const grd = g.createLinearGradient(0, 0, 0, -c);
+    grd.addColorStop(0, 'rgba(255,240,200,0.28)'); grd.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = grd; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, c - 6, -Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42); g.closePath(); g.fill();
+    g.restore();
+    // turning arrow
+    if (Math.abs(p.yawRate) > 0.05) {
+      const cw = p.yawRate > 0, r = hl * 0.72;
+      g.strokeStyle = '#ffae1a'; g.lineWidth = 3;
+      g.beginPath(); g.arc(0, 0, r, cw ? -2.3 : -0.84, cw ? -0.84 : -2.3, !cw ? true : false); g.stroke();
+      const a = cw ? -0.84 : -2.3, ax = Math.cos(a) * r, ay = Math.sin(a) * r, dir = cw ? 1 : -1;
+      g.fillStyle = '#ffae1a'; g.beginPath(); g.moveTo(ax + Math.cos(a + dir * 1.57) * 8, ay + Math.sin(a + dir * 1.57) * 8);
+      g.lineTo(ax + Math.cos(a) * 6, ay + Math.sin(a) * 6); g.lineTo(ax - Math.cos(a) * 6, ay - Math.sin(a) * 6); g.fill();
+    }
+    // hull and tracks
+    const tw = d.trackW * k;
+    [0, 1].forEach((sd) => {
+      g.fillStyle = p.tracksBroken[sd] ? '#ff4d3a' : '#3a3d34';
+      g.fillRect(sd ? hw / 2 - tw : -hw / 2, -hl / 2, tw, hl);
+      if (p.tracksBroken[sd]) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(sd ? hw / 2 - tw : -hw / 2, -hl / 2); g.lineTo(sd ? hw / 2 : -hw / 2 + tw, hl / 2); g.stroke(); }
+    });
+    g.fillStyle = '#6d7a55'; g.fillRect(-hw / 2 + tw, -hl / 2, hw - 2 * tw, hl);
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.moveTo(-hw / 2 + tw, -hl / 2); g.lineTo(0, -hl / 2 - 6); g.lineTo(hw / 2 - tw, -hl / 2); g.fill();
+    // speed arrow
+    if (Math.abs(p.speed) > 0.5) { g.fillStyle = '#7dff7a'; const y = p.speed > 0 ? -hl / 2 - 14 : hl / 2 + 14; g.beginPath(); g.moveTo(0, y + (p.speed > 0 ? -6 : 6)); g.lineTo(-6, y); g.lineTo(6, y); g.fill(); }
+    // turret / gun mount
+    const tx = -d.tx * k;
+    g.save(); g.translate(0, d.turret === 'casemate' ? -(d.tx + d.tl * 0.55) * k : tx); g.rotate(-p.turretYaw);
+    if (d.turret !== 'casemate') { g.fillStyle = '#8b9868'; g.beginPath(); g.ellipse(0, 0, d.tw * k * 0.48, d.tl * k * 0.42, 0, 0, 6.283); g.fill(); }
+    g.strokeStyle = '#d8e2b8'; g.lineWidth = Math.max(2, d.gunR * k * 4); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -d.gunLen * k * 0.95); g.stroke();
+    g.restore();
+    if (d.turret === 'casemate') { g.fillStyle = '#8b9868'; g.fillRect(-d.tw * k * 0.48, -(d.tx + d.tl * 0.55) * k, d.tw * k * 0.96, d.tl * k); }
+    g.restore();
+    // repair kit status
+    const left = Math.max(0, p.kitReadyAt - this.time), key = this.controls.primary('repair');
+    this.ui.kit.className = `g-kit ${p.immobile ? 'need' : ''} ${left > 0 ? 'cool' : ''}`;
+    this.ui.kit.textContent = p.immobile ? (left > 0 ? `TRACKED · kit in ${Math.ceil(left)} s · auto ${Math.ceil(Math.max(0, p.trackRepairAt - this.time))} s` : `TRACKED · press ${key}`) : left > 0 ? `Repair kit ${Math.ceil(left)} s` : `Repair kit ready (${key})`;
+  }
+
   vehicleFx(v, dt) {
     const s = v.spec, d = s.dims, f = v.forward(), r = v.right(), ground = this.world.groundAt(v.pos.x, v.pos.z);
     [-1, 1].forEach((side, i) => {
@@ -1342,6 +1420,7 @@ class Game {
       this.audio.tracks(Math.abs(p.speed) + Math.abs(p.yawRate) * 2, dt);
       this.updateHud();
       if ((this.frameN = (this.frameN || 0) + 1) % 3 === 0) this.drawMinimap();
+      if (this.frameN % 2 === 0) this.drawTankView();
     }
   }
 

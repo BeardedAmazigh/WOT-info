@@ -14,10 +14,11 @@ export const ACTIONS = [
   ['mute', 'Mute sound'],
   ['pause', 'Pause'],
   ['board', 'Scoreboard (hold)'],
+  ['repair', 'Use repair kit'],
 ];
 const DEFAULTS = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'],
+  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'], repair: ['KeyR'],
 };
 // Labels for physical positions that differ from QWERTY
 const PRESETS = {
@@ -36,6 +37,7 @@ export class Controls {
     this.binds = { ...DEFAULTS, ...(s.binds || {}) };
     this.sens = s.sens || 1;
     this.invertY = !!s.invertY;
+    this.carReverse = s.carReverse !== false;
     this.detected = { layout: 'qwerty', source: 'default' };
     this.map = null;   // real layout map from the browser, when available
     this.down = new Set();
@@ -107,11 +109,11 @@ export class Controls {
     this.binds[action] = [code, ...rest];
     this.save();
   }
-  reset() { this.binds = { ...DEFAULTS }; this.sens = 1; this.invertY = false; this.layoutPref = 'auto'; this.save(); }
+  reset() { this.binds = { ...DEFAULTS }; this.sens = 1; this.invertY = false; this.carReverse = true; this.layoutPref = 'auto'; this.save(); }
   save() {
     const custom = {};
     for (const [a] of ACTIONS) if (this.binds[a].join() !== DEFAULTS[a].join()) custom[a] = this.binds[a];
-    try { localStorage.setItem('ti:controls', JSON.stringify({ layout: this.layoutPref, binds: custom, sens: this.sens, invertY: this.invertY })); } catch { /* ignore */ }
+    try { localStorage.setItem('ti:controls', JSON.stringify({ layout: this.layoutPref, binds: custom, sens: this.sens, invertY: this.invertY, carReverse: this.carReverse })); } catch { /* ignore */ }
   }
   detectedText() {
     const d = this.detected;

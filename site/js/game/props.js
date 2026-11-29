@@ -155,7 +155,7 @@ export function treeSpecies(rng) {
     new THREE.CylinderGeometry(0.08, 0.14, 2.2, 5).rotateZ(0.8).translate(0.8, 3.6, 0).toNonIndexed(),
   ]), (c, x, y) => c.setRGB(0.95, 0.92 - y * 0.01, 0.88));
   const blobs = [[0, 5.6, 0, 2.3], [1.4, 5.0, 0.6, 1.6], [-1.2, 5.2, -0.6, 1.7], [0.3, 6.8, -0.4, 1.6], [-0.5, 4.6, 1.2, 1.4]].map(([x, y, z, r]) =>
-    jitter(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z).toNonIndexed(), 0.35, rng));
+    jitter(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z), 0.35, rng));
   const leaf = tint(mergeGeometries(blobs), (c, x, y) => { const k = 0.7 + (y - 4) * 0.12; c.setRGB(0.2 * k, 0.32 * k, 0.12 * k); });
   return [{ trunk: trunkPine, crown: pine, crownMat: 'pine' }, { trunk: trunkLeaf, crown: leaf, crownMat: 'leaf' }];
 }
@@ -185,7 +185,7 @@ export function addGrassAndBushes(world, quality, avoid, okSpot) {
   world.scene.add(grass);
 
   const bushGeo = tint(mergeGeometries([[0, 0.5, 0, 0.9], [0.7, 0.4, 0.2, 0.6], [-0.6, 0.35, -0.3, 0.65]].map(([x, y, z, r]) =>
-    jitter(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z).toNonIndexed(), 0.2, rng))), (c, x, y) => c.setRGB(0.16 + y * 0.05, 0.25 + y * 0.06, 0.1));
+    jitter(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z), 0.2, rng))), (c, x, y) => c.setRGB(0.16 + y * 0.05, 0.25 + y * 0.06, 0.1));
   // Bushes give camouflage: scattered singles plus bush lines along forest edges and slopes
   const spots = [];
   for (let tries = 0; spots.length < 380 && tries < 20000; tries++) {

@@ -848,3 +848,26 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-roster div.unseen span::after { content: ' ?'; color: var(--faint); }
 .g-roster div.unseen { opacity: 0.6; }
 @media (pointer: coarse) { .g-camo { bottom: calc(70px + env(safe-area-inset-bottom)); } .g-lamp { top: calc(84px + env(safe-area-inset-top)); } }
+/* HUD layout: minimap bottom-left, tank view bottom-right */
+.g-minimap { top: auto; right: auto; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: 200px; height: 200px; }
+.g-roster.foe { top: calc(64px + env(safe-area-inset-top)); }
+.g-tankview { position: absolute; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: 150px; display: grid; gap: 4px; justify-items: center; }
+.g-tankview canvas { width: 150px; height: 150px; }
+.g-kit { font: 700 10.5px/1.3 var(--head); letter-spacing: 1px; text-align: center; color: #7dff7a; text-shadow: 0 1px 3px #000; }
+.g-kit.cool { color: var(--dim); }
+.g-kit.need { color: #ff6b5b; animation: blink 0.6s infinite alternate; }
+.g-dlog { left: auto; right: 12px; bottom: calc(196px + env(safe-area-inset-bottom)); }
+.g-dl { background: linear-gradient(270deg, rgba(10, 11, 9, 0.72), rgba(10, 11, 9, 0.2)); }
+.g-repairbtn { position: absolute; right: calc(28px + env(safe-area-inset-right)); bottom: calc(176px + env(safe-area-inset-bottom)); width: 60px; height: 40px;
+  border: 1px solid rgba(125, 255, 122, 0.5); background: rgba(10, 11, 9, 0.5); color: #7dff7a; font: 700 10px var(--head); letter-spacing: 1.2px; }
+.g-pick { grid-template-columns: repeat(5, minmax(0, 1fr)); width: min(760px, 100%); }
+.g-pcard b { font-size: 13.5px; }
+@media (max-width: 900px) { .g-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .g-pick { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (pointer: coarse) {
+  .g-minimap { left: auto; right: 10px; top: calc(10px + env(safe-area-inset-top)); bottom: auto; width: 104px; height: 104px; }
+  .g-tankview { right: auto; left: 10px; bottom: auto; top: calc(60px + env(safe-area-inset-top)); width: 84px; }
+  .g-tankview canvas { width: 84px; height: 84px; }
+  .g-kit { font-size: 9px; }
+}
+@media (max-width: 720px) and (pointer: fine) { .g-minimap { width: 130px; height: 130px; } .g-tankview canvas { width: 110px; height: 110px; } .g-tankview { width: 110px; } }
