@@ -6,7 +6,7 @@ export function startBackground(canvas) {
   const ctx = canvas.getContext('2d');
   const embers = Array.from({ length: 46 }, () => ({
     x: Math.random(), y: Math.random(), s: 1 + Math.floor(Math.random() * 3), r: 0.7 + Math.random() * 2,
-    seed: Math.random() * 6, warm: Math.random() < 0.4,
+    seed: Math.random() * 6, warm: Math.random() < 0.8,
   }));
   let w = 0, h = 0, dpr = 1, mx = 0, my = 0;
   const resize = () => {
@@ -27,24 +27,24 @@ export function startBackground(canvas) {
     const t = now / 1000, ph = (t / 30) * Math.PI * 2, frac = (t / 30) % 1;
     const gx = mx + tiltState.x * 0.6, gy = my + tiltState.y * 0.6;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#070b14'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#0c0e0c'; ctx.fillRect(0, 0, w, h);
     const m = Math.max(w, h);
-    blob(w * (0.15 + 0.12 * Math.sin(ph)) - gx * 40, h * (0.15 + 0.06 * Math.cos(ph * 2)), m * 0.65, 'rgba(60,240,255,0.13)');
-    blob(w * (0.88 + 0.08 * Math.cos(ph)) - gx * 60, h * (0.45 + 0.08 * Math.sin(ph)), m * 0.6, 'rgba(155,124,255,0.14)');
-    blob(w * (0.5 + 0.2 * Math.sin(ph + 2)) - gx * 25, h * (1 + 0.04 * Math.cos(ph)), m * 0.6, 'rgba(255,181,71,0.08)');
+    blob(w * (0.15 + 0.12 * Math.sin(ph)) - gx * 40, h * (0.15 + 0.06 * Math.cos(ph * 2)), m * 0.65, 'rgba(255,174,26,0.09)');
+    blob(w * (0.88 + 0.08 * Math.cos(ph)) - gx * 60, h * (0.45 + 0.08 * Math.sin(ph)), m * 0.6, 'rgba(110,130,140,0.12)');
+    blob(w * (0.5 + 0.2 * Math.sin(ph + 2)) - gx * 25, h * (1 + 0.04 * Math.cos(ph)), m * 0.6, 'rgba(255,90,40,0.07)');
     // perspective grid floor
     const hor = h * 0.66 + gy * 20, vpx = w / 2 - gx * 60;
     ctx.lineWidth = 1;
     const vg = ctx.createLinearGradient(0, hor, 0, h);
-    vg.addColorStop(0, 'rgba(60,240,255,0)');
-    vg.addColorStop(1, 'rgba(60,240,255,0.09)');
+    vg.addColorStop(0, 'rgba(255,174,26,0)');
+    vg.addColorStop(1, 'rgba(255,174,26,0.08)');
     ctx.strokeStyle = vg;
     ctx.beginPath();
     for (let i = -14; i <= 14; i++) { ctx.moveTo(vpx, hor); ctx.lineTo(w / 2 + i * w * 0.12, h); }
     ctx.stroke();
     for (let k = 0; k < 11; k++) {
       const z = Math.pow((k + ((frac * 14) % 1)) / 11, 2.2), y = hor + (h - hor) * z;
-      ctx.strokeStyle = `rgba(60,240,255,${0.085 * z})`;
+      ctx.strokeStyle = `rgba(255,174,26,${0.07 * z})`;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
     // embers
@@ -52,12 +52,12 @@ export function startBackground(canvas) {
       const y = (((e.y - frac * e.s) % 1) + 1) % 1;
       const x = e.x * w + Math.sin(ph * 3 + e.seed) * 18 - gx * 20 * e.r;
       const a = clamp(0.15 + 0.5 * Math.sin(y * Math.PI), 0, 0.7);
-      const c = e.warm ? '255,181,71' : '60,240,255';
+      const c = e.warm ? '255,150,50' : '200,200,190';
       ctx.fillStyle = `rgba(${c},${a * 0.22})`; ctx.beginPath(); ctx.arc(x, y * h, e.r * 4, 0, 7); ctx.fill();
       ctx.fillStyle = `rgba(${c},${a})`; ctx.beginPath(); ctx.arc(x, y * h, e.r, 0, 7); ctx.fill();
     }
     const v = ctx.createRadialGradient(w / 2, h * 0.45, m * 0.2, w / 2, h * 0.45, m * 0.8);
-    v.addColorStop(0, 'rgba(3,5,11,0)'); v.addColorStop(1, 'rgba(3,5,11,0.75)');
+    v.addColorStop(0, 'rgba(5,6,5,0)'); v.addColorStop(1, 'rgba(5,6,5,0.78)');
     ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
   };
   if (reduced) { draw(0); addEventListener('resize', () => draw(0)); return; }

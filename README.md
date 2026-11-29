@@ -6,7 +6,8 @@ It is a static site with no build step or server: the browser talks to the Warga
 
 ## Features
 - **Commander search**: EU / NA / ASIA, live autocomplete, keyboard navigation and recent players.
-- **3D hologram tank**: an original Three.js model with bloom, a scanning ring and sparks. Drag to spin it; it follows the mouse on desktop.
+- **3D main battle tank**: a modern MBT built in Three.js with camouflage, shadows and reflections. The turret follows your aim; click or tap to fire (recoil, muzzle flash, smoke, tracer, camera shake and a synthesized cannon sound), drag to rotate.
+- **Armory**: every vehicle from tier I to XI with search and filters by tier, class, nation and premium. Each tank has a page with a percentile radar against its tier, an armour diagram, ammunition, a stat-by-stat comparison with its tier and class, community benchmarks, research line and similar vehicles.
 - **3D tilt cards** lean toward the cursor or finger. On phones they also follow the device's motion.
 - **Overview**: WN8 emblem, animated win rate / survival / hit-rate gauges, W/D/L bar, count-up stat tiles,
   a "Combat DNA" radar (damage, kills, spotting, defense and wins compared with the average player in the same tanks), and recent vehicles.
@@ -52,7 +53,8 @@ site/
   js/api.js       Wargaming API, WN8, local snapshots
   js/charts.js    SVG gauges, radar, area, isometric bars, 3D donut
   js/fx.js        animated background, tilt, reveal / count-up
-  js/tank3d.js    Three.js hologram tank
+  js/armory.js    tankopedia list and vehicle pages
+  js/tank3d.js    Three.js battle tank with firing effects
   vendor/         three.js r160 (MIT) and its post-processing addons
 ```
 

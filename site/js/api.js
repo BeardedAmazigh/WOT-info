@@ -32,7 +32,7 @@ const FRIENDLY = {
   ORIGIN_NOT_ALLOWED: 'This site is not allowed to use the stats server.',
 };
 
-async function call(region, path, params = {}, signal) {
+async function request(region, path, params = {}, signal) {
   const r = REGIONS[region];
   if (!r) throw new ApiError('Unknown region.');
   let url;
@@ -65,13 +65,14 @@ async function call(region, path, params = {}, signal) {
     if (code === 'INVALID_FIELDS' && params.fields) {
       console.warn(`Wargaming rejected fields for ${path}:`, json.error?.value || params.fields);
       const { fields, ...rest } = params;
-      return call(region, path, rest, signal);
+      return request(region, path, rest, signal);
     }
     const detail = json.error?.field ? ` (${json.error.field}${json.error.value ? ': ' + json.error.value : ''})` : '';
     throw new ApiError((FRIENDLY[code] || `API error: ${code || 'unknown'}`) + detail, code);
   }
-  return json.data;
+  return json;
 }
+const call = async (region, path, params, signal) => (await request(region, path, params, signal)).data;
 
 // ---------------------------------------------------------------- stat block
 export const STAT_KEYS = ['battles', 'wins', 'losses', 'draws', 'damage_dealt', 'damage_received', 'frags', 'spotted',
@@ -281,4 +282,96 @@ export async function loadProfile(region, id) {
     saveSnapshots(region, id, snaps);
   }
   return { region, info, clan, tanks: rows, wn8: rating, ratios, snapshots: snaps, expected: exp };
+}
+
+// ---------------------------------------------------------------- armory (tankopedia)
+const num = (x) => (typeof x === 'number' && isFinite(x) ? x : null);
+
+/** Pulls the comparable numbers out of a vehicle's default profile, tolerating missing fields. */
+export function compactVehicle(v) {
+  const d = v.default_profile || {};
+  const gun = d.gun || {};
+  const ammo = Array.isArray(d.ammo) ? d.ammo : [];
+  const shell = ammo[0] || {};
+  const mid = (a) => (Array.isArray(a) ? num(a[1]) ?? num(a[0]) : num(a));
+  const dmg = mid(shell.damage);
+  const pen = mid(shell.penetration);
+  const reload = num(gun.reload_time);
+  const rof = num(gun.fire_rate) ?? (reload ? 60 / reload : null);
+  const weightKg = num(d.weight);
+  const power = num(d.engine?.power);
+  const armor = d.armor || {};
+  return {
+    id: v.tank_id,
+    n: v.name || `#${v.tank_id}`,
+    s: v.short_name || v.name || `#${v.tank_id}`,
+    t: v.tier || 0,
+    y: v.type || '',
+    na: v.nation || '',
+    p: v.is_premium ? 1 : 0,
+    g: v.is_gift ? 1 : 0,
+    i: v.images?.small_icon || '',
+    b: v.images?.big_icon || '',
+    pc: num(v.price_credit),
+    pg: num(v.price_gold),
+    st: {
+      hp: num(d.hp),
+      dmg,
+      pen,
+      reload: reload ?? (rof ? 60 / rof : null),
+      dpm: dmg && rof ? dmg * rof : null,
+      aim: num(gun.aim_time),
+      disp: num(gun.dispersion),
+      cal: num(gun.caliber),
+      view: num(d.turret?.view_range) ?? num(d.view_range),
+      signal: num(d.radio?.signal_range) ?? num(d.signal_range),
+      speed: num(d.speed_forward),
+      back: num(d.speed_backward),
+      pw: power && weightKg ? power / (weightKg / 1000) : null,
+      trav: num(d.suspension?.traverse_speed),
+      ttrav: num(d.turret?.traverse_speed) ?? num(gun.traverse_speed),
+      hullF: num(armor.hull?.front),
+      turF: num(armor.turret?.front),
+      weight: weightKg ? weightKg / 1000 : null,
+    },
+  };
+}
+
+const ARMORY_FIELDS = 'tank_id,name,short_name,tier,type,nation,is_premium,is_gift,images,price_credit,price_gold,default_profile';
+let armoryMem = {};
+/** True when the vehicle list can be served without hitting the network. */
+export function armoryCached(region) {
+  if (armoryMem[region]) return true;
+  const c = store.get('armory:v1:' + region);
+  return !!(c?.v?.length && Date.now() - c.t < 86400e3);
+}
+
+/** Every vehicle in the game (all pages), cached in the browser for a day. */
+export async function loadArmory(region, onProgress) {
+  if (armoryMem[region]) return armoryMem[region];
+  const key = 'armory:v1:' + region;
+  const cached = store.get(key);
+  if (cached?.v?.length && Date.now() - cached.t < 86400e3) return (armoryMem[region] = cached.v);
+  const page = (n) => request(region, 'encyclopedia/vehicles', { fields: ARMORY_FIELDS, limit: 100, page_no: n });
+  const first = await page(1);
+  const raw = Object.values(first.data || {}).filter(Boolean);
+  const pages = Math.max(1, first.meta?.page_total || 1);
+  onProgress?.(1, pages);
+  for (let n = 2; n <= pages; n += 3) {
+    const batch = await Promise.all([n, n + 1, n + 2].filter((x) => x <= pages).map(page));
+    batch.forEach((j) => raw.push(...Object.values(j.data || {}).filter(Boolean)));
+    onProgress?.(Math.min(pages, n + 2), pages);
+  }
+  const list = raw.map(compactVehicle).sort((a, b) => b.t - a.t || a.s.localeCompare(b.s));
+  if (!list.length && cached?.v?.length) return (armoryMem[region] = cached.v);
+  store.set(key, { t: Date.now(), v: list });
+  return (armoryMem[region] = list);
+}
+
+/** Full encyclopedia record for one vehicle (ammo, armour, modules, description…). */
+export async function vehicleDetail(region, id) {
+  const data = await call(region, 'encyclopedia/vehicles', { tank_id: id });
+  const v = data?.[id];
+  if (!v) throw new ApiError('Vehicle not found.', 'NOT_FOUND');
+  return v;
 }

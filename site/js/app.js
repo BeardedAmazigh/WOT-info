@@ -2,6 +2,7 @@ import { $, $$, esc, store } from './util.js';
 import { REGIONS, getAppId, setAppId, hasAccess, usesProxy, searchPlayers, recents, addRecent, loadProfile } from './api.js';
 import { startBackground, initTilt, hydrate } from './fx.js';
 import { renderPlayer, renderLoading, renderError } from './player.js';
+import { renderArmory, renderTank } from './armory.js';
 import { ICON, logo } from './icons.js';
 
 const app = $('#app');
@@ -58,8 +59,16 @@ export function openSettings() {
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') close(); });
 }
 
+const NAV = () => {
+  const h = location.hash;
+  const armory = h.startsWith('#/armory');
+  return `<nav class="mainnav" aria-label="Sections">
+    <a href="#/" class="${armory ? '' : 'on'}">${ICON.user}<span>Commanders</span></a>
+    <a href="#/armory" class="${armory ? 'on' : ''}">${ICON.tank}<span>Armory</span></a></nav>`;
+};
+
 function topbar(inner) {
-  return `<header class="topbar"><div class="inner">${inner}
+  return `<header class="topbar"><div class="inner">${inner}${NAV()}
     ${usesProxy() ? '' : `<button class="icon-btn ${getAppId() ? '' : 'warn'}" id="keyBtn" title="API key settings" aria-label="API key settings">${ICON.key}</button>`}
   </div></header>`;
 }
@@ -71,10 +80,10 @@ function renderLanding() {
   app.innerHTML = `
     ${topbar(`<a class="brand" href="#/">${logo} <span>TANK<b>INTEL</b></span></a><div class="spacer"></div>`)}
     <main class="shell landing">
-      <section class="stage-wrap"><div class="stage" id="stage"></div><div class="stage-hint">DRAG TO ROTATE</div></section>
+      <section class="stage-wrap"><div class="stage" id="stage"></div></section>
       <section class="search-panel">
         <div class="eyebrow">World of Tanks · commander dossier</div>
-        <h1>Every battle,<br><span class="hl">decoded.</span></h1>
+        <h1 class="stencil">Every battle,<br><span class="hl">decoded.</span></h1>
         <p class="lede">WN8, vehicle-by-vehicle records, tier and class analytics and session tracking for any player, on your phone or your desktop.</p>
         <div class="seg" id="regions">${Object.entries(REGIONS).map(([k, r]) => `<button data-r="${k}" class="${k === region ? 'on' : ''}">${r.label}</button>`).join('')}</div>
         <label class="searchbox" id="sb">${ICON.search}
@@ -83,6 +92,11 @@ function renderLanding() {
         </label>
         <div id="msg"></div>
         <div class="results" id="results" role="listbox"></div>
+        <a class="card tilt cta reveal" href="#/armory" style="--accent:var(--pri)">
+          <span class="cta-icon">${ICON.tank}</span>
+          <span class="grow"><strong>Armory</strong><span class="muted small">Browse every vehicle, tier I to XI: firepower, armour, mobility and tier rankings</span></span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+        </a>
         <div id="recent"></div>
       </section>
     </main>
@@ -100,7 +114,7 @@ function renderLanding() {
       <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
     </button>`;
   const drawHits = () => {
-    results.innerHTML = hits.map((h, i) => row(h.nickname, region, i, 'var(--cyan)', i === sel ? 'sel' : '')).join('');
+    results.innerHTML = hits.map((h, i) => row(h.nickname, region, i, 'var(--steel)', i === sel ? 'sel' : '')).join('');
     results.querySelectorAll('.player-row').forEach((b) => b.addEventListener('click', () => go(hits[+b.dataset.i])));
     hydrate(results);
   };
@@ -160,7 +174,8 @@ function renderLanding() {
     search();
   });
   drawRecents();
-  if (matchMedia('(pointer:fine)').matches) q.focus();
+  hydrate(app);
+  if (matchMedia('(pointer:fine)').matches) q.focus({ preventScroll: true });
   if (!hasAccess()) showMsg('<span style="color:var(--amber)">Tap the key icon to add your Wargaming application ID.</span>');
 }
 
@@ -217,7 +232,14 @@ function route() {
   $('#modal-root').innerHTML = '';
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const [region, id, tab] = parts;
-  if (REGIONS[region] && /^\d+$/.test(id || '')) {
+  document.title = 'Tank Intel';
+  if (region === 'armory') {
+    app.innerHTML = topbar(`<a class="brand" href="#/">${logo} <span>TANK<b>INTEL</b></span></a><div class="spacer"></div>`) + '<main class="shell armory" id="armory"></main>';
+    $('#keyBtn')?.addEventListener('click', openSettings);
+    const mountStage = (el) => el && mountTankInto(el, { compact: true });
+    if (/^\d+$/.test(id || '')) renderTank($('#armory'), +id, mountStage);
+    else renderArmory($('#armory'), mountStage);
+  } else if (REGIONS[region] && /^\d+$/.test(id || '')) {
     showPlayer(region, +id, tab || 'overview');
   } else {
     renderLanding();
