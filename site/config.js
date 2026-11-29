@@ -3,5 +3,5 @@
 // When empty, visitors can paste their own application ID in the settings dialog instead.
 export const API_PROXY = "";
 
-// Deprecated: putting a key here exposes it to every visitor. Use API_PROXY instead.
-export const DEFAULT_APP_ID = "";
+// Wargaming application ID used by the site. It is visible to visitors; use API_PROXY to hide it.
+export const DEFAULT_APP_ID = "4edaf52a2e75a0e5be9a3ac83871f124";
