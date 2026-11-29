@@ -8,6 +8,7 @@ import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY } from './world.js';
 import { Vehicle, SPECS } from './vehicle.js';
 import { Effects } from './fx.js';
 import { GameAudio } from './audio.js';
+import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
 
 const ZONE_NAMES = { ufp: 'upper plate', lfp: 'lower plate', belly: 'belly', roof: 'hull roof', rear: 'rear', side: 'side', track: 'tracks', tfront: 'turret front', tside: 'turret side', trear: 'turret rear', troof: 'turret roof', mantlet: 'gun mantlet' };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -116,6 +117,7 @@ class Game {
     this.shells = [];
     this.wrecks = [];
     this.keys = {};
+    this.controls = new Controls();
     this.camYaw = Math.PI / 2; this.camPitch = -0.1; this.camDist = 13; this.sniper = false; this.zoom = 0;
     this.shake = 0;
 
@@ -182,11 +184,12 @@ class Game {
       <div class="g-badge">Mini game</div>
       <h2 class="stencil">Operation Ironvale</h2>
       <p>Hold the valley against waves of enemy armour. Angle your armour, aim for weak spots, and use HE to flush tanks out of cover.</p>
-      <button class="btn primary g-play" type="button">▶ Play</button>
-      <div class="g-keys">${this.touch ? 'Left stick drives · drag right side to aim · on-screen fire and ammo buttons' : 'WASD drive · Mouse aim · Click fire · 1 AP / 2 HE · Shift or wheel: sniper · Esc pause'}</div>
+      <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
+      <div class="g-keys"></div>
       ${best ? `<div class="g-best">Best score <b>${best.toLocaleString('en-US')}</b></div>` : ''}`;
     this.stage.appendChild(this.welcome);
     this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
+    this.welcome.querySelector('.g-ctrl')?.addEventListener('click', () => this.openControls());
 
     const shell = (this.shell = document.createElement('div'));
     shell.className = 'g-shell';
@@ -228,6 +231,58 @@ class Game {
     this.ui.ammo.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); this.setAmmo(b.dataset.ammo); }));
     $('.g-pausebtn').addEventListener('click', (e) => { e.stopPropagation(); this.pause(); });
     this.barPool = [];
+    this.refreshLabels();
+    this.controls.ready.then(() => this.refreshLabels());
+  }
+
+  keysHint() {
+    if (this.touch) return 'Left stick drives · drag right side to aim · on-screen fire and ammo buttons';
+    const c = this.controls;
+    return `${c.moveKeys()} drive · Mouse aim · Click fire · ${c.primary('ap')} AP / ${c.primary('he')} HE · ${c.primary('sniper')} or wheel: sniper · Esc pause`;
+  }
+  refreshLabels() {
+    const k = this.welcome?.querySelector('.g-keys');
+    if (k) k.textContent = this.keysHint();
+    this.ui?.ammo.forEach((b) => { const kb = b.querySelector('kbd'); if (kb) kb.textContent = this.controls.primary(b.dataset.ammo === 'AP' ? 'ap' : 'he'); });
+  }
+
+  /** Controls settings: keyboard layout, key bindings, mouse sensitivity. */
+  openControls() {
+    const c = this.controls;
+    let el = document.querySelector('.g-settings');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'g-settings';
+      document.body.appendChild(el);
+      el.addEventListener('click', (e) => { if (e.target === el) this.closeControls(); });
+    }
+    const opt = (v, l) => `<option value="${v}" ${c.layoutPref === v ? 'selected' : ''}>${l}</option>`;
+    el.innerHTML = `<div class="g-panel g-ctrl-panel" role="dialog" aria-label="Controls">
+      <h3 class="stencil">Controls</h3>
+      <label class="g-row"><span>Keyboard layout</span>
+        <select class="field g-layout">${opt('auto', `Auto (${LAYOUT_NAMES[c.detected.layout]})`)}${opt('qwerty', 'QWERTY')}${opt('azerty', 'AZERTY (French)')}${opt('qwertz', 'QWERTZ (German)')}</select></label>
+      <p class="g-note">Detected: ${c.detectedText()}. Keys are matched by their position, so the defaults sit under your left hand on any layout; the labels below follow your layout.</p>
+      <div class="g-binds">${ACTIONS.map(([a, l]) => `<div class="g-bind"><span>${l}</span>
+        <button class="g-key ${this.rebinding === a ? 'wait' : ''}" data-bind="${a}" type="button">${this.rebinding === a ? 'Press a key…' : c.primary(a)}</button>
+        <small>${(c.binds[a] || []).slice(1).map((k) => c.label(k)).join(' · ')}</small></div>`).join('')}</div>
+      <label class="g-row"><span>Mouse sensitivity <b class="g-sensv">${c.sens.toFixed(1)}×</b></span><input class="g-sens" type="range" min="0.3" max="3" step="0.1" value="${c.sens}"></label>
+      <label class="g-row g-check"><input class="g-inv" type="checkbox" ${c.invertY ? 'checked' : ''}><span>Invert vertical aim</span></label>
+      <div class="g-menu-btns"><button class="btn" data-x="reset" type="button">Reset to defaults</button><button class="btn primary" data-x="close" type="button">Done</button></div>
+    </div>`;
+    el.hidden = false;
+    el.querySelector('.g-layout').addEventListener('change', (e) => { c.layoutPref = e.target.value; c.save(); this.refreshLabels(); this.openControls(); });
+    el.querySelectorAll('[data-bind]').forEach((b) => b.addEventListener('click', () => { this.rebinding = b.dataset.bind; this.openControls(); }));
+    el.querySelector('.g-sens').addEventListener('input', (e) => { c.sens = +e.target.value; c.save(); el.querySelector('.g-sensv').textContent = `${c.sens.toFixed(1)}×`; });
+    el.querySelector('.g-inv').addEventListener('change', (e) => { c.invertY = e.target.checked; c.save(); });
+    el.querySelector('[data-x="reset"]').addEventListener('click', () => { c.reset(); this.rebinding = null; this.refreshLabels(); this.openControls(); });
+    el.querySelector('[data-x="close"]').addEventListener('click', () => this.closeControls());
+  }
+  closeControls() {
+    this.rebinding = null;
+    const el = document.querySelector('.g-settings');
+    if (el) el.hidden = true;
+    this.refreshLabels();
+    if (this.state === 'paused') this.pause(true);
   }
 
   // ---------------------------------------------------------------- preview (behind the welcome screen)
@@ -272,6 +327,7 @@ class Game {
     this.wave = 0;
     this.waveTimer = 1.2;
     this.state = 'playing';
+    this.controls.clear();
     this.shell.hidden = false;
     this.ui.menu.hidden = true;
     this.shell.prepend(this.canvas);
@@ -308,17 +364,19 @@ class Game {
     this.banner(`WAVE ${this.wave}`, `${n} enemy vehicles inbound`);
     this.ui.wave.textContent = `WAVE ${this.wave}`;
   }
-  pause() {
-    if (this.state !== 'playing') return;
+  pause(rerender = false) {
+    if (this.state !== 'playing' && !(rerender && this.state === 'paused')) return;
     this.state = 'paused';
+    this.controls.clear();
     this.audio.stopEngine();
     if (document.pointerLockElement) document.exitPointerLock();
     this.menu(`<h3 class="stencil">Paused</h3>
-      <div class="g-menu-btns"><button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="restart">Restart</button><button class="btn" data-act="quit">Exit game</button></div>
+      <div class="g-menu-btns"><button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="controls">Controls</button><button class="btn" data-act="restart">Restart</button><button class="btn" data-act="quit">Exit game</button></div>
       <div class="g-menu-help">${this.helpHtml()}</div>
       <label class="g-mute"><input type="checkbox" ${this.audio.muted ? '' : 'checked'}> Sound</label>`);
   }
   resume() {
+    this.controls.clear();
     this.ui.menu.hidden = true;
     this.state = 'playing';
     this.last = performance.now();
@@ -351,6 +409,7 @@ class Game {
       if (a === 'resume') this.resume();
       if (a === 'restart') this.start();
       if (a === 'quit') this.exit();
+      if (a === 'controls') this.openControls();
     }));
     m.querySelector('.g-mute input')?.addEventListener('change', (e) => this.audio.setMuted(!e.target.checked));
   }
@@ -372,9 +431,9 @@ class Game {
   helpHtml() {
     return this.touch
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
-      : `<table><tr><td>W / S</td><td>Forward / reverse</td></tr><tr><td>A / D</td><td>Turn (on the spot when stopped)</td></tr>
-        <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>1 / 2</td><td>Armour piercing / high explosive</td></tr>
-        <tr><td>Shift · wheel</td><td>Sniper view · zoom</td></tr><tr><td>M</td><td>Mute</td></tr><tr><td>Esc</td><td>Pause</td></tr></table>
+      : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
+        <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
+        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
   score() { return Math.round(this.stats.damage + this.stats.kills * 400 + Math.max(0, this.wave - 1) * 1000); }
@@ -414,16 +473,27 @@ class Game {
   bindInput() {
     const on = (t, ev, fn, opt) => { t.addEventListener(ev, fn, opt); (this.unbind ||= []).push(() => t.removeEventListener(ev, fn, opt)); };
     on(window, 'keydown', (e) => {
+      if (this.rebinding) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.code !== 'Escape' && e.code) this.controls.rebind(this.rebinding, e.code);
+        this.rebinding = null;
+        this.openControls();
+        return;
+      }
       if (this.state !== 'playing') return;
-      this.keys[e.code] = true;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
-      if (e.code === 'Digit1') this.setAmmo('AP');
-      if (e.code === 'Digit2') this.setAmmo('HE');
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.setSniper(!this.sniper);
-      if (e.code === 'KeyM') this.audio.setMuted(!this.audio.muted);
-      if (e.code === 'Escape' || e.code === 'KeyP') this.pause();
-    });
-    on(window, 'keyup', (e) => { this.keys[e.code] = false; });
+      this.controls.press(e);
+      const acts = this.controls.actionsFor(e);
+      if (acts.length || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      if (acts.includes('ap')) this.setAmmo('AP');
+      if (acts.includes('he')) this.setAmmo('HE');
+      if (acts.includes('sniper')) this.setSniper(!this.sniper);
+      if (acts.includes('mute')) this.audio.setMuted(!this.audio.muted);
+      if (acts.includes('pause')) this.pause();
+    }, true);
+    on(window, 'keyup', (e) => { this.controls.release(e); });
+    on(window, 'blur', () => this.controls.clear());
     on(document, 'pointerlockchange', () => {
       if (!document.pointerLockElement && this.state === 'playing' && !this.touch) this.pause();
     });
@@ -481,9 +551,10 @@ class Game {
     this.ui.knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
   }
   look(dx, dy) {
-    const k = this.sniper ? 0.0016 / (1 + this.zoom) : 0.0024;
+    const c = this.controls;
+    const k = (this.sniper ? 0.0016 / (1 + this.zoom) : 0.0024) * c.sens;
     this.camYaw -= dx * k;
-    this.camPitch = Math.max(-0.7, Math.min(0.45, this.camPitch - dy * k));
+    this.camPitch = Math.max(-0.7, Math.min(0.45, this.camPitch - dy * k * (c.invertY ? -1 : 1)));
   }
   playerFire() {
     if (this.state !== 'playing' || !this.player.alive) return;
@@ -678,9 +749,9 @@ class Game {
 
   // ---------------------------------------------------------------- per-frame
   updatePlayer(dt) {
-    const p = this.player, k = this.keys;
-    let th = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-    let st = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+    const p = this.player, c = this.controls;
+    let th = (c.isDown('forward') ? 1 : 0) - (c.isDown('back') ? 1 : 0);
+    let st = (c.isDown('right') ? 1 : 0) - (c.isDown('left') ? 1 : 0);
     if (this.stick && this.stick.id !== null) { th = -this.stick.y; st = this.stick.x; if (Math.abs(th) < 0.2) th = 0; }
     p.input.throttle = th;
     p.input.steer = st;
@@ -966,6 +1037,7 @@ class Game {
     this.canvas.remove();
     this.shell.remove();
     this.welcome.remove();
+    document.querySelector('.g-settings')?.remove();
     try { this.audio.ctx?.close(); } catch { /* ignore */ }
   }
 }
