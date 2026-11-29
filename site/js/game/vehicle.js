@@ -391,6 +391,7 @@ const G = 9.81;
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9], 5: [1.08, 1.05] }; // [speed factor, traction]
 const ICE = [0.92, 0.42]; // frozen river: fast but slippery
+const MASS = { light: 32, medium: 46, player: 62, td: 55, heavy: 70 }; // tonnes
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
 
 export class Vehicle {
@@ -423,6 +424,9 @@ export class Vehicle {
     this.ammo = 'AP';
     this.input = { throttle: 0, steer: 0, aim: null };
     this.radius = this.spec.dims.L * 0.46;
+    this.mass = MASS[specKey] || 50;
+    this.climb = 0.95 + 0.6 * (this.mass / 70);              // tallest obstacle the tank can crawl over (m)
+    this.diag = Math.hypot(this.spec.dims.L / 2, this.spec.dims.W / 2);
     this.recoil = 9;
     this.trackPhase = [0, 0];
     this.markDist = [0, 0];
@@ -444,10 +448,19 @@ export class Vehicle {
     if (immobile) { th = 0; steer = 0; if (this.game.time >= this.trackRepairAt) this.repairTracks(); }
 
     // --- forward speed has inertia (engine, brakes, slope, ground)
-    const hf = w.heightAt(this.pos.x + fwd.x * d.L * 0.45, this.pos.z + fwd.z * d.L * 0.45);
-    const hb = w.heightAt(this.pos.x - fwd.x * d.L * 0.45, this.pos.z - fwd.z * d.L * 0.45);
-    const hl = w.heightAt(this.pos.x - rgt.x * d.W * 0.45, this.pos.z - rgt.z * d.W * 0.45);
-    const hr = w.heightAt(this.pos.x + rgt.x * d.W * 0.45, this.pos.z + rgt.z * d.W * 0.45);
+    // ground under each end of both tracks, including low rocks the tracks ride up on
+    let bump = 0;
+    const samp = (u, v) => {
+      const x = this.pos.x + fwd.x * u + rgt.x * v, z = this.pos.z + fwd.z * u + rgt.z * v;
+      const b = w.bumpAt(x, z, this.climb);
+      if (b > bump) bump = b;
+      return w.heightAt(x, z) + b;
+    };
+    const L2 = d.L * 0.45, W2 = d.W * 0.42;
+    const fl = samp(L2, -W2), fr = samp(L2, W2), bl = samp(-L2, -W2), br = samp(-L2, W2), ml = samp(0, -W2), mr = samp(0, W2);
+    const hf = (fl + fr) / 2, hb = (bl + br) / 2, hl = (fl + ml + bl) / 3, hr = (fr + mr + br) / 3;
+    const belly = w.bumpAt(this.pos.x, this.pos.z, this.climb) - 0.45; // rock caught between the tracks scrapes the hull
+    if (belly > 0 && belly + 0.45 > bump) bump = belly + 0.45;
     const slopeSin = (hf - hb) / (d.L * 0.9), sideSin = (hl - hr) / (d.W * 0.9);
     let want = th > 0 ? th * s.maxF * gt[0] : th * s.maxR * gt[0];
     want *= 1 - 0.3 * Math.abs(steer);                         // turning bleeds speed
@@ -456,6 +469,12 @@ export class Vehicle {
     this.speed += Math.max(-rate, Math.min(rate, want - this.speed));
     const gAlong = -G * slopeSin * 0.55;                        // gravity along the slope
     if (Math.abs(gAlong) > 0.6 || Math.abs(this.speed) > 0.2) this.speed += gAlong * dt;
+    // crawling over rocks: the hull's weight grinds on them; lighter tanks get bounced around more
+    if (bump > 0.05) {
+      this.speed *= Math.exp(-dt * (0.5 + 1.6 * bump) * (0.7 + 0.3 * this.mass / 60));
+      if (bump > this.lastBump + 0.04 && Math.abs(this.speed) > 1.5) this.pitchV += (Math.random() - 0.5) * Math.abs(this.speed) * 0.05 * (50 / this.mass);
+    }
+    this.lastBump = bump;
 
     // --- steering: direct and linear; turns only while the key is held
     const yawMax = s.yaw * gt[1] * (Math.abs(this.speed) > 2 ? 0.85 : 1);
@@ -480,7 +499,7 @@ export class Vehicle {
     this.pos.z = Math.max(-lim, Math.min(lim, this.pos.z));
 
     // --- suspension: settle on the terrain, squat on acceleration, dive on braking
-    const ground = (hf + hb + hl + hr) / 4;
+    const ground = Math.max((hf + hb) / 2, (ml + mr) / 2 - 0.1, w.heightAt(this.pos.x, this.pos.z) + belly);
     this.pos.y += (ground - this.pos.y) * Math.min(1, dt * 12);
     const a = dt > 0 ? (this.speed - this.prevSpeed) / dt : 0;
     this.prevSpeed = this.speed;
@@ -517,37 +536,61 @@ export class Vehicle {
   }
 
   collide() {
-    const all = this.game.vehicles;
-    for (const c of this.world.colliders) {
-      const dx = this.pos.x - c.x, dz = this.pos.z - c.z, rr = this.radius + c.r;
-      if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
-      const dd = Math.hypot(dx, dz);
-      if (dd >= rr) continue;
-      if (c.kind === 'tree' && !c.ref.fallen) {
-        if (Math.abs(this.speed) > 2.5 || this.spec.dims.L > 6) {
-          const f = this.forward();
+    const d = this.spec.dims, hl = d.L / 2, hw = d.W / 2, f = this.forward(), rg = this.right();
+    // static obstacles: the hull is a rectangle, each obstacle a circle around its solid core
+    for (const c of this.world.near(this.pos.x, this.pos.z)) {
+      if (c.h !== undefined && c.h <= this.climb) continue;           // low enough to drive over
+      if (c.kind === 'tree' && c.ref.fallen) continue;
+      const dx = c.x - this.pos.x, dz = c.z - this.pos.z;
+      if (dx * dx + dz * dz > (this.diag + c.r) ** 2) continue;
+      const u = dx * f.x + dz * f.z, v = dx * rg.x + dz * rg.z;
+      let nu = u - Math.max(-hl, Math.min(hl, u)), nv = v - Math.max(-hw, Math.min(hw, v));
+      const dist = Math.hypot(nu, nv);
+      if (dist >= c.r) continue;
+      let pen;
+      if (dist < 1e-4) { // obstacle centre inside the hull: leave by the shallowest side
+        const pu = hl - Math.abs(u), pv = hw - Math.abs(v);
+        if (pu < pv) { nu = Math.sign(u) || 1; nv = 0; pen = pu + c.r; } else { nu = 0; nv = Math.sign(v) || 1; pen = pv + c.r; }
+      } else { nu /= dist; nv /= dist; pen = c.r - dist; }
+      if (c.kind === 'tree') {
+        if (Math.abs(this.speed) > 2.5 || d.L > 6) {
           this.world.knockTree(c.ref, f.x * Math.sign(this.speed || 1), f.z * Math.sign(this.speed || 1));
           this.speed *= 0.85;
           this.game.onTreeKnocked?.(c.ref, this);
           continue;
         }
       }
-      if (c.kind === 'tree' && c.ref.fallen) continue;
-      const push = (rr - dd) / Math.max(dd, 1e-3);
-      this.pos.x += dx * push; this.pos.z += dz * push;
-      const impact = Math.abs(this.speed);
-      this.speed *= 0.4;
-      if (impact > 4) this.game.onCrash?.(this, impact);
+      // push out along the contact normal; only the part of the motion heading into the obstacle is lost
+      this.pos.x -= (f.x * nu + rg.x * nv) * pen;
+      this.pos.z -= (f.z * nu + rg.z * nv) * pen;
+      const into = nu * Math.sign(this.speed);
+      if (into > 0) {
+        const impact = Math.abs(this.speed) * into;
+        this.speed *= 1 - 0.9 * into;
+        if (impact > 4) this.game.onCrash?.(this, impact);
+      }
     }
-    for (const o of all) {
+    // other tanks: two circles along each hull
+    const mine = this.hullCircles();
+    for (const o of this.game.vehicles) {
       if (o === this) continue;
-      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, rr = this.radius + o.radius, dd = Math.hypot(dx, dz);
-      if (dd >= rr || dd < 1e-3) continue;
-      const push = (rr - dd) / dd / (o.alive ? 2 : 1);
-      this.pos.x += dx * push; this.pos.z += dz * push;
-      if (o.alive) { o.pos.x -= dx * push; o.pos.z -= dz * push; }
-      this.speed *= 0.6;
+      if ((this.pos.x - o.pos.x) ** 2 + (this.pos.z - o.pos.z) ** 2 > (this.diag + o.diag) ** 2) continue;
+      const theirs = o.hullCircles();
+      for (const a of mine) for (const b of theirs) {
+        const dx = a.x - b.x, dz = a.z - b.z, rr = a.r + b.r, dd = Math.hypot(dx, dz);
+        if (dd >= rr || dd < 1e-3) continue;
+        const share = o.alive ? this.mass / (this.mass + o.mass) : 0; // heavier tank shoves the lighter one
+        const push = (rr - dd) / dd;
+        this.pos.x += dx * push * (1 - share); this.pos.z += dz * push * (1 - share);
+        if (o.alive) { o.pos.x -= dx * push * share; o.pos.z -= dz * push * share; }
+        const into = -((dx * f.x + dz * f.z) / dd) * Math.sign(this.speed);
+        if (into > 0) this.speed *= 1 - 0.5 * into;
+      }
     }
+  }
+  hullCircles() {
+    const d = this.spec.dims, r = d.W * 0.52, off = Math.max(0, d.L / 2 - r), f = this.forward();
+    return [{ x: this.pos.x + f.x * off, z: this.pos.z + f.z * off, r }, { x: this.pos.x - f.x * off, z: this.pos.z - f.z * off, r }];
   }
 
   /** Ballistic aim: choose the launch angle that lands the shell on the aim point. */

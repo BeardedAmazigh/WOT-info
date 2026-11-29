@@ -896,3 +896,9 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-welcome p { max-width: 60ch; font-size: 13px; opacity: 0.95; }
 .stage-wrap .stage:has(.g-maps) { min-height: 500px; }
 @media (max-width: 560px) { .stage-wrap .stage:has(.g-maps) { min-height: 540px; } }
+
+/* sniper zoom level */
+.g-zoom { position: absolute; left: 50%; top: calc(50% + 70px); transform: translateX(-50%); font: 700 15px/1 var(--head); letter-spacing: 2px; color: var(--pri); text-shadow: 0 1px 4px #000; display: none; pointer-events: none; }
+.g-shell.sniping .g-zoom { display: block; }
+.g-zoom.pop { animation: zpop 0.35s ease-out; }
+@keyframes zpop { from { transform: translateX(-50%) scale(1.5); } to { transform: translateX(-50%) scale(1); } }

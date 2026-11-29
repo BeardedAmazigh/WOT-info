@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addHedgehogs, addRoadside, addClouds, propMaterials } from './props.js';
+import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
 import { waterNormals } from './textures.js';
 import { THEMES } from './themes.js';
 
@@ -307,14 +307,8 @@ export class World {
     });
     this.trees.forEach((t) => this.setTreeMatrix(t));
 
-    // Defensive positions at the flag and obstacles across the field
+    // Defensive positions at the flag
     for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
-    const hog = [];
-    for (let tries = 0; hog.length < 50 && tries < 1500; tries++) {
-      const a = rng() * 6.283, d = CAP_R + 14 + rng() * 170, x = CAP.x + Math.cos(a) * d, z = CAP.y + Math.sin(a) * d;
-      if (okSpot(x, z, 40)) hog.push([x, z, rng() * 3]);
-    }
-    addHedgehogs(this, hog);
     addRoadside(this, this.road);
     this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3, okSpot);
     // spatial hash for camouflage queries
@@ -326,6 +320,38 @@ export class World {
     }
     this.clouds = addClouds(this.scene, rng, this.theme.clouds);
     if (this.theme.snowfall) this.buildSnowfall();
+    this.buildColliderGrid();
+  }
+
+  // ---------------------------------------------------------------- obstacle queries
+  buildColliderGrid() {
+    this.colGrid = new Map();
+    for (const c of this.colliders) {
+      const k = (Math.floor(c.x / 12) + 100) * 1000 + Math.floor(c.z / 12) + 100;
+      if (!this.colGrid.has(k)) this.colGrid.set(k, []);
+      this.colGrid.get(k).push(c);
+    }
+    this._near = [];
+  }
+  /** Obstacles in the 3x3 grid cells around a point (shared array: copy it if you need to keep it). */
+  near(x, z) {
+    const cx = Math.floor(x / 12) + 100, cz = Math.floor(z / 12) + 100, out = this._near;
+    out.length = 0;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const l = this.colGrid.get((cx + i) * 1000 + cz + j);
+      if (l) for (const c of l) out.push(c);
+    }
+    return out;
+  }
+  /** Extra ground height from low obstacles a tank can climb over (rocks, sandbags). */
+  bumpAt(x, z, climb) {
+    let b = 0;
+    for (const c of this.near(x, z)) {
+      if (c.h === undefined || c.h > climb) continue;
+      const dd = ((x - c.x) ** 2 + (z - c.z) ** 2) / (c.rb * c.rb);
+      if (dd < 1) { const v = c.h * (1 - dd * dd); if (v > b) b = v; }
+    }
+    return b;
   }
 
   /** Camouflage bonus from standing inside a bush. */

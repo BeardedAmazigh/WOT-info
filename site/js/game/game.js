@@ -140,8 +140,9 @@ class AI {
     // obstacle and teammate avoidance
     if (throttle > 0.2) {
       const f = v.forward(), ax = v.pos.x + f.x * 9, az = v.pos.z + f.z * 9;
-      for (const c of g.world.colliders) {
+      for (const c of g.world.near(ax, az)) {
         if (c.kind === 'tree' && (c.ref.fallen || v.key === 'heavy')) continue;
+        if (c.h !== undefined && c.h <= v.climb) continue;
         if ((ax - c.x) ** 2 + (az - c.z) ** 2 < (c.r + v.radius + 1) ** 2) { steer = this.strafe; throttle = 0.45; break; }
       }
       for (const o of g.vehicles) {
@@ -156,6 +157,9 @@ class AI {
     v.input.steer = steer;
   }
 }
+
+// sniper magnification levels (index 0 = third-person view)
+const ZOOMS = [{ x: 1, fov: 60 }, { x: 2, fov: 30 }, { x: 5, fov: 12 }, { x: 12, fov: 5 }];
 
 const NAMES = [
   ['Viper', 'Anvil', 'Rook', 'Halberd', 'Talon', 'Mako'],
@@ -386,6 +390,7 @@ class Game {
         <div class="g-dmgdir"></div>
         <div class="g-flash"></div>
         <div class="g-scope"></div>
+        <div class="g-zoom"></div>
         <div class="g-status">
           <div class="g-hp"><span>HULL</span><div><i></i></div><b></b></div>
           <div class="g-speed"><b>0</b><span>km/h</span></div>
@@ -407,7 +412,7 @@ class Game {
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
       rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), tankview: $('.g-tankview canvas'), kit: $('.g-kit'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
-      xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'),
+      xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'), zoom: $('.g-zoom'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
     };
@@ -676,9 +681,14 @@ class Game {
     this.player.ammo = a;
     this.ui.ammo.forEach((b) => b.classList.toggle('on', b.dataset.ammo === a));
   }
+  setZoom(z) {
+    this.zoom = Math.max(1, Math.min(ZOOMS.length - 1, z));
+    this.ui.zoom.textContent = `×${ZOOMS[this.zoom].x}`;
+    this.ui.zoom.classList.remove('pop'); void this.ui.zoom.offsetWidth; this.ui.zoom.classList.add('pop');
+  }
   setSniper(on) {
     this.sniper = on;
-    this.zoom = on ? Math.max(this.zoom, 1) : 0;
+    if (on) this.setZoom(Math.max(this.zoom, 1)); else this.zoom = 0;
     this.shell.classList.toggle('sniping', on);
     if (this.player) this.player.root.visible = !on;
   }
@@ -774,11 +784,17 @@ class Game {
     on(this.shell, 'wheel', (e) => {
       if (this.state !== 'playing') return;
       e.preventDefault();
-      const dir = Math.sign(e.deltaY);
+      // smooth-scrolling mice and touchpads send bursts of small events: one step per notch
+      const now = performance.now();
+      if (now - (this.wheelAt || 0) > 220) this.wheelAcc = 0;
+      this.wheelAcc = (this.wheelAcc || 0) + (e.deltaMode ? e.deltaY * 40 : e.deltaY);
+      if (Math.abs(this.wheelAcc) < 40 || now - (this.wheelStep || 0) < 140) { this.wheelAt = now; return; }
+      const dir = Math.sign(this.wheelAcc);
+      this.wheelAcc = 0; this.wheelAt = this.wheelStep = now;
       if (this.sniper) {
-        if (dir < 0) this.zoom = Math.min(3, this.zoom + 1);
+        if (dir < 0) this.setZoom(this.zoom + 1);
         else if (this.zoom <= 1) this.setSniper(false);
-        else this.zoom--;
+        else this.setZoom(this.zoom - 1);
       } else {
         this.camDist = Math.max(7, Math.min(30, this.camDist + dir * 2));
         if (dir < 0 && this.camDist <= 7) this.setSniper(true);
@@ -803,7 +819,7 @@ class Game {
       on(this.shell, 'pointerup', (e) => { if (e.pointerId === aimId) aimId = null; });
       on(this.shell.querySelector('.g-fire'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerFire(); });
       on(this.shell.querySelector('.g-repairbtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.playerRepair(); });
-      on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.setSniper(!this.sniper); if (this.sniper) this.zoom = 2; });
+      on(this.shell.querySelector('.g-scopebtn'), 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.sniper) this.setSniper(true); else if (this.zoom < ZOOMS.length - 1) this.setZoom(this.zoom + 1); else this.setSniper(false); });
     }
   }
   moveStick(e) {
@@ -828,7 +844,7 @@ class Game {
   }
   look(dx, dy) {
     const c = this.controls;
-    const k = (this.sniper ? 0.0016 / (1 + this.zoom) : 0.0024) * c.sens;
+    const k = (this.sniper ? 0.0008 * (ZOOMS[this.zoom].fov / 30) ** 0.8 : 0.0024) * c.sens;
     this.camYaw -= dx * k;
     this.camPitch = Math.max(-0.7, Math.min(0.45, this.camPitch - dy * k * (c.invertY ? -1 : 1)));
   }
@@ -1151,7 +1167,7 @@ class Game {
     if (this.sniper && p.alive) {
       const g = p.gun.getWorldPosition(new THREE.Vector3());
       cam.position.copy(g).add(new THREE.Vector3(0, 0.55, 0)).addScaledVector(dir, -0.6);
-      cam.fov = [30, 30, 15, 7.5][this.zoom];
+      cam.fov = ZOOMS[this.zoom].fov;
     } else {
       const pivot = follow.pos.clone().add(new THREE.Vector3(0, 2.8, 0));
       cam.position.copy(pivot).addScaledVector(dir, -this.camDist);

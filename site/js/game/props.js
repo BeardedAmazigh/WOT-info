@@ -108,6 +108,7 @@ function rockGeometry(noise, k, R) {
 export function addRocks(world, okSpot, count) {
   const M = propMaterials(world.theme), rng = world.rng;
   const variants = [0, 1, 2].map((k) => ({ geo: rockGeometry((x, y) => world.noise(x, y), k, world.theme.rock), list: [] }));
+  for (const vv of variants) { vv.geo.computeBoundingBox(); const bb = vv.geo.boundingBox; vv.top = bb.max.y; vv.rad = (bb.max.x - bb.min.x + bb.max.z - bb.min.z) / 4; }
   for (let tries = 0, clusters = 0; clusters < count && tries < 3000; tries++) {
     const x = (rng() - 0.5) * world.size * 0.9, z = (rng() - 0.5) * world.size * 0.9;
     if (!okSpot(x, z)) continue;
@@ -123,7 +124,9 @@ export function addRocks(world, okSpot, count) {
       const s = new THREE.Vector3(sc * (0.8 + rng() * 0.5), sc * (0.7 + rng() * 0.6), sc * (0.8 + rng() * 0.5));
       const y = world.heightAt(px, pz) + s.y * 0.12;
       vv.list.push(M4(px, y, pz, rng() * 6.283, (rng() - 0.5) * 0.25, (rng() - 0.5) * 0.25, s.x, s.y, s.z));
-      if (sc > 0.8) world.colliders.push({ x: px, z: pz, r: Math.max(s.x, s.z) * 0.95, kind: 'rock' });
+      // solid core a bit smaller than the visible rock; h = height above the ground (low rocks can be driven over)
+      const core = vv.rad * (s.x + s.z) * 0.5;
+      if (sc > 0.35) world.colliders.push({ x: px, z: pz, r: core * 0.78, rb: core * 1.15, h: s.y * (0.12 + vv.top) * 0.9, kind: 'rock' });
     }
   }
   for (const vv of variants) {
@@ -372,19 +375,7 @@ export function addSandbags(world, cx, cz, radius, angle) {
     const a = angle + (i - 4) * 0.075 + (row % 2) * 0.035;
     const x = cx + Math.cos(a) * radius, z = cz + Math.sin(a) * radius;
     B.add(bag, M.sand, M4(x, world.heightAt(x, z) + 0.16 + row * 0.3, z, -a + Math.PI / 2 + (rng() - 0.5) * 0.15), 0.8);
-    if (row === 0 && i % 2 === 0) world.colliders.push({ x, z, r: 0.7, kind: 'wall' });
-  }
-  B.build(world.scene, { blockers: world.blockers });
-}
-export function addHedgehogs(world, spots) {
-  const M = propMaterials(world.theme), B = new Batch();
-  const beam = new THREE.BoxGeometry(2.4, 0.2, 0.2);
-  for (const [x, z, r] of spots) {
-    const y = world.heightAt(x, z) + 0.55;
-    B.add(beam, M.steel, M4(x, y, z, r, 0, 0.62), 1, false);
-    B.add(beam, M.steel, M4(x, y, z, r + Math.PI / 2, 0, 0.62), 1, false);
-    B.add(beam, M.steel, M4(x, y, z, r + Math.PI / 4, 0, -0.62), 1, false);
-    world.colliders.push({ x, z, r: 1.1, kind: 'wall' });
+    if (row === 0 && i % 2 === 0) world.colliders.push({ x, z, r: 0.6, rb: 1.1, h: 0.85, kind: 'bags' });
   }
   B.build(world.scene, { blockers: world.blockers });
 }
