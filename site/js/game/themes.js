@@ -11,6 +11,8 @@ export const THEMES = {
     grass: { hue: 0.22, sat: 0.45, light: 0.55, count: 16000 }, bush: [0.16, 0.25, 0.1], leaf: [0.2, 0.32, 0.12], pine: [0.13, 0.24, 0.12],
     paint: { ally: ['#4a5636', '#5b4a32', '#20241a'], enemy: ['#6b675c', '#4b4840', '#857c66'] },
     walls: { plaster: 0xffffff, roofSnow: false }, sand: 0x8c7d5c,
+    tex: { layers: ['leafy_grass', 'brown_mud_02', 'brown_mud_02', 'aerial_rocks_02', 'grass_ground', 'forest_ground_04'], scale: [4, 3, 3, 7, 4.5, 3],
+      tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'rock_boulder_dry', plaster: 'white_plaster_02', plasterTint: 0xf3eee4, brightness: 1.15, rockBright: 1.7 },
     dust: [0.52, 0.45, 0.33], trackMark: [0.17, 0.13, 0.09], clouds: { count: 34, opacity: 0.3, color: 0xffffff }, snowfall: false,
   },
   desert: {
@@ -24,6 +26,8 @@ export const THEMES = {
     grass: { hue: 0.11, sat: 0.4, light: 0.55, count: 5000 }, bush: [0.36, 0.33, 0.18], leaf: [0.32, 0.38, 0.16], pine: [0.3, 0.36, 0.15],
     paint: { ally: ['#b89a6a', '#8a6a44', '#d8c08f'], enemy: ['#6e6a5e', '#4c4a42', '#8c8470'] },
     walls: { plaster: 0xe8c99a, roofSnow: false }, sand: 0xb39a6c,
+    tex: { layers: ['sand_01', 'mud_cracked_dry_03', 'dry_ground_01', 'sandstone_cracks', 'dry_ground_rocks', 'gravelly_sand'], scale: [5, 4, 4, 7, 4, 3],
+      tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'cliff_side', plaster: 'clay_plaster', plasterTint: 0xfff0dc, brightness: 1.0, rockBright: 1.5 },
     dust: [0.78, 0.66, 0.48], trackMark: [0.55, 0.42, 0.28], clouds: { count: 10, opacity: 0.18, color: 0xfff8ea }, snowfall: false,
   },
   snow: {
@@ -37,6 +41,8 @@ export const THEMES = {
     grass: { hue: 0.1, sat: 0.15, light: 0.42, count: 2500 }, bush: [0.7, 0.74, 0.78], leaf: [0.2, 0.26, 0.2], pine: [0.12, 0.2, 0.14],
     paint: { ally: ['#d9dde0', '#9aa2a6', '#4a5056'], enemy: ['#4a4e52', '#2e3236', '#6a6e70'] },
     walls: { plaster: 0xf0ece4, roofSnow: true }, sand: 0x9a9a8c,
+    tex: { layers: ['snow_02', 'snow_03', 'snow_02', 'rock_face_03', 'snow_01', 'snow_03'], scale: [5, 4, 5, 7, 4.5, 3],
+      tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'rock_boulder_dry', plaster: 'white_plaster_02', plasterTint: 0xf0ece4, brightness: 0.82, rockBright: 1.05 },
     dust: [0.92, 0.94, 0.97], trackMark: [0.55, 0.57, 0.6], clouds: { count: 40, opacity: 0.5, color: 0xdde3ea }, snowfall: true,
   },
 };

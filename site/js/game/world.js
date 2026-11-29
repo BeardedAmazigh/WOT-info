@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { terrainLayers, terrainMaterial } from './phtex.js';
 import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
 import { waterNormals } from './textures.js';
 import { THEMES } from './themes.js';
@@ -174,6 +175,7 @@ export class World {
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const col = new Float32Array(pos.count * 3);
+    const w0 = new Float32Array(pos.count * 4), w1 = new Float32Array(pos.count * 2), wl = new Float32Array(6);
     const TG = this.theme.ground;
     const C = {
       grass: TG.grass.map((h) => new THREE.Color(h)),
@@ -197,22 +199,33 @@ export class World {
         default: c.copy(C.rock[0]).lerp(C.rock[1], v);
       }
       c.multiplyScalar(0.85 + 0.3 * v);
-      col.set([c.r, c.g, c.b], i * 3);
+      this.flatCols ??= [];
+      // brightness variation only: the colour comes from the photo texture layers
+      const b = 0.86 + 0.26 * v;
+      col.set([b, b, b], i * 3);
+      // soft layer weights from the ground types around this vertex
+      wl.fill(0);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const jx = Math.min(this.S - 1, Math.max(0, ix + dx)), jz = Math.min(this.S - 1, Math.max(0, iz + dz));
+        wl[this.type[jz * this.S + jx]] += dx || dz ? 1 : 3;
+      }
+      const tot = wl.reduce((a, x) => a + x, 0);
+      w0.set([wl[0] / tot, wl[1] / tot, wl[2] / tot, wl[3] / tot], i * 4);
+      w1.set([wl[4] / tot, wl[5] / tot], i * 2);
     }
+    geo.setAttribute('w0', new THREE.BufferAttribute(w0, 4));
+    geo.setAttribute('w1', new THREE.BufferAttribute(w1, 2));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    // fine grain detail
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 128;
-    const g = cv.getContext('2d');
-    g.fillStyle = '#ffffff';
-    g.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 2600; i++) { const s = 150 + Math.random() * 105; g.fillStyle = `rgb(${s},${s},${s})`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
-    const tex = new THREE.CanvasTexture(cv);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(MAP / 6, MAP / 6);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    this.terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 0.97, metalness: 0 }));
+    // photo texture layers (Poly Haven, CC0), blended per vertex by ground type
+    const TX = this.theme.tex;
+    this.terrainUniforms = {
+      tLayers: { value: null }, tNormals: { value: null }, normalStrength: { value: 1.0 },
+      layerTint: { value: TX.tint.map((t) => new THREE.Vector3(...t)) }, layerScale: { value: TX.scale },
+    };
+    const flat = [TG.grass[0], TG.mud, TG.bed, TG.rock[0], TG.dry[0], TG.road];
+    terrainLayers(TX.layers, flat, this.terrainUniforms, { brightness: TX.brightness ?? 1 });
+    this.terrain = new THREE.Mesh(geo, terrainMaterial(this.terrainUniforms));
     this.terrain.receiveShadow = true;
     this.scene.add(this.terrain);
   }
@@ -430,6 +443,9 @@ export class World {
   dispose() {
     this.parentScene.remove(this.root);
     this.root.traverse((o) => o.geometry?.dispose?.());
+    this.disposed = true;
+    this.terrainUniforms?.tLayers.value?.dispose();
+    this.terrainUniforms?.tNormals.value?.dispose();
   }
 
   buildMinimap() {

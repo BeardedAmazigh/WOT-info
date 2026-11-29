@@ -100,7 +100,7 @@ function renderLanding() {
         <div id="recent"></div>
       </section>
     </main>
-    <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM</footer>`;
+    <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM · Game textures: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0)</footer>`;
 
   import('./game/game.js').then(({ mountGame }) => {
     const stage = $('#stage');

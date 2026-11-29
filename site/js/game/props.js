@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
+import { upgradeMaterial, triplanarRock } from './phtex.js';
 
 // ---------------------------------------------------------------- helpers
 function boxUV(geo, scale = 0.5) {
@@ -67,6 +68,16 @@ export function propMaterials(theme) {
     wire: new THREE.LineBasicMaterial({ color: 0x1a1a18 }),
     snowcap: new THREE.MeshStandardMaterial({ color: 0xf2f6f9, roughness: 0.75 }),
   });
+  // swap in Poly Haven photo textures as they arrive (procedural ones stay as the fallback)
+  const T = theme?.tex;
+  if (T) {
+    upgradeMaterial(MATS.plaster, T.plaster, { repeat: 1, normalScale: 0.8, color: T.plasterTint });
+    upgradeMaterial(MATS.brick, 'red_brick_03', { repeat: 1.6, normalScale: 1 });
+    if (!theme.walls.roofSnow) upgradeMaterial(MATS.roof, 'clay_roof_tiles_02', { repeat: 1.5, normalScale: 1.2 });
+    upgradeMaterial(MATS.stone, 'rustic_stone_wall_02', { repeat: 1.2, normalScale: 1 });
+    upgradeMaterial(MATS.wood, 'wood_planks', { repeat: 0.8, normalScale: 0.8 });
+    triplanarRock(MATS.rock, T.rock, 0.8, T.rockBright ?? 1.6);
+  }
   return MATS;
 }
 
