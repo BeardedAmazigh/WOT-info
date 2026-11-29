@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addHedgehogs, addRoadside, addClouds, propMaterials } from './props.js';
 import { waterNormals } from './textures.js';
 
-export const MAP = 420;          // metres, square
-const N = 168;                   // terrain grid cells per side
+export const MAP = 900;          // metres, square
+const N = 300;                   // terrain grid cells per side (3 m)
 const CELL = MAP / N;
-export const SPAWN_PLAYER = new THREE.Vector2(0, 150);
-export const SPAWN_ENEMY = new THREE.Vector2(0, -135);
+export const SPAWN_PLAYER = new THREE.Vector2(0, 345);
+export const SPAWN_ENEMY = new THREE.Vector2(0, -335);
 export const CAP = new THREE.Vector2(0, -4);
 export const CAP_R = 20;
 
@@ -48,14 +48,14 @@ export class World {
     this.fbm = fbm;
     this.noise = noise;
     // Dirt road from base to base through the flag
-    const ctrl = [[0, 175], [14, 120], [-12, 70], [6, 25], [CAP.x, CAP.y], [-10, -45], [12, -95], [0, -160]];
+    const ctrl = [[0, 385], [30, 300], [-28, 210], [20, 120], [-10, 50], [CAP.x, CAP.y], [14, -70], [-26, -160], [22, -250], [0, -380]];
     const curve = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)));
     this.road = curve.getSpacedPoints(220).map((v) => [v.x, v.z]);
 
     // Height field
     const S = N + 1;
     const h = new Float32Array(S * S);
-    this.riverZ = (x) => 55 * Math.sin(x * 0.011 + 0.6) + 18 * Math.sin(x * 0.027 + 2.1) - 8;
+    this.riverZ = (x) => 70 * Math.sin(x * 0.008 + 0.6) + 22 * Math.sin(x * 0.021 + 2.1) + 60;
     let riverMin = Infinity;
     for (let iz = 0; iz < S; iz++) for (let ix = 0; ix < S; ix++) {
       const x = -MAP / 2 + ix * CELL, z = -MAP / 2 + iz * CELL;
@@ -96,6 +96,7 @@ export class World {
     this.buildTerrainMesh();
     this.buildWater();
     this.buildSky();
+    this.size = MAP;
     this.colliders = [];  // {x, z, r, kind, ref}
     this.blockers = [];   // meshes that stop shells and line of sight
     this.buildProps(quality);
@@ -219,7 +220,7 @@ export class World {
   }
 
   buildSky() {
-    const geo = new THREE.SphereGeometry(900, 32, 16);
+    const geo = new THREE.SphereGeometry(2200, 32, 16);
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -249,7 +250,7 @@ export class World {
     };
 
     // Village: ruined houses lining the road, plus a few isolated ruins
-    const along = [[0.18, 1], [0.24, -1], [0.3, 1], [0.62, -1], [0.68, 1], [0.74, -1], [0.82, 1]];
+    const along = [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
     for (const [f, side] of along) {
       const i = Math.floor(f * (this.road.length - 2)) + 1;
       const [ax, az] = this.road[i - 1], [bx, bz] = this.road[i];
@@ -265,14 +266,14 @@ export class World {
       this.houses.push(addHouse(this, x, z, rng() * Math.PI, true));
     }
 
-    addRocks(this, okSpot, Math.round(34 * (0.7 + 0.3 * quality)));
+    addRocks(this, okSpot, Math.round(120 * (0.7 + 0.3 * quality)));
 
     // Forest: pines and broadleaf trees, instanced per species and knockable
     const species = treeSpecies(rng), M = propMaterials();
-    const nTrees = Math.round(240 * quality);
+    const nTrees = Math.round(760 * quality);
     const lists = [[], []];
     this.trees = [];
-    for (let tries = 0; this.trees.length < nTrees && tries < 8000; tries++) {
+    for (let tries = 0; this.trees.length < nTrees && tries < 30000; tries++) {
       const x = (rng() - 0.5) * MAP, z = (rng() - 0.5) * MAP;
       if (!okSpot(x, z, 30) || this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < 0.02) continue;
       const sp = this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1;
@@ -295,14 +296,39 @@ export class World {
     // Defensive positions at the flag and obstacles across the field
     for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
     const hog = [];
-    for (let tries = 0; hog.length < 22 && tries < 600; tries++) {
-      const a = rng() * 6.283, d = CAP_R + 14 + rng() * 70, x = CAP.x + Math.cos(a) * d, z = CAP.y + Math.sin(a) * d;
+    for (let tries = 0; hog.length < 50 && tries < 1500; tries++) {
+      const a = rng() * 6.283, d = CAP_R + 14 + rng() * 170, x = CAP.x + Math.cos(a) * d, z = CAP.y + Math.sin(a) * d;
       if (okSpot(x, z, 40)) hog.push([x, z, rng() * 3]);
     }
     addHedgehogs(this, hog);
     addRoadside(this, this.road);
-    addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3);
+    this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3, okSpot);
+    // spatial hash for camouflage queries
+    this.bushGrid = new Map();
+    for (const b of this.bushes) {
+      const k = `${Math.floor(b.x / 20)},${Math.floor(b.z / 20)}`;
+      if (!this.bushGrid.has(k)) this.bushGrid.set(k, []);
+      this.bushGrid.get(k).push(b);
+    }
     this.clouds = addClouds(this.scene, rng);
+  }
+
+  /** Camouflage bonus from standing inside a bush. */
+  bushCamo(x, z) {
+    const cx = Math.floor(x / 20), cz = Math.floor(z / 20);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const b of this.bushGrid.get(`${cx + i},${cz + j}`) || []) if ((x - b.x) ** 2 + (z - b.z) ** 2 < b.r * b.r) return 0.28;
+    }
+    return 0;
+  }
+  /** Camouflage bonus from a knocked-down tree lying next to you. */
+  fallenCamo(x, z) {
+    for (const t of this.fallen || []) {
+      const dx = t.axis.z, dz = -t.axis.x; // fall direction
+      const len = 7 * t.s, px = x - t.x, pz = z - t.z, u = Math.max(0, Math.min(len, px * dx + pz * dz));
+      if ((px - dx * u) ** 2 + (pz - dz * u) ** 2 < 3.2 ** 2 && u > 1.5) return 0.18;
+    }
+    return 0;
   }
 
   setTreeMatrix(t) {
@@ -320,11 +346,12 @@ export class World {
     // fall away from the vehicle: rotate about the horizontal axis perpendicular to travel
     t.axis.set(dirZ, 0, -dirX).normalize();
     t.fall = 0.001;
+    (this.fallen ||= []).push(t);
   }
   update(dt) {
     this.waterNormal.offset.x += dt * 0.012;
     this.waterNormal.offset.y += dt * 0.007;
-    for (const c of this.clouds) { c.position.x += dt * 2.5; if (c.position.x > 600) c.position.x = -600; }
+    for (const c of this.clouds) { c.position.x += dt * 2.5; if (c.position.x > 1300) c.position.x = -1300; }
     for (const t of this.trees) if (t.fallen && t.fall < 1) { t.fall = Math.min(1, t.fall + dt * (0.6 + t.fall * 2.2)); this.setTreeMatrix(t); }
   }
 

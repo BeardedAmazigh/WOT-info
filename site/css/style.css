@@ -834,3 +834,17 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-sb.foe tbody tr { box-shadow: inset 2px 0 0 #ff4d3a; }
 .g-mvp { display: inline-block; padding: 0 5px; font: 700 9px/1.5 var(--body); letter-spacing: 1px; color: var(--bg); background: var(--pri); }
 .g-sbwrap { overflow-x: auto; }
+/* spotting */
+.g-lamp { position: absolute; left: 50%; top: calc(92px + env(safe-area-inset-top)); transform: translateX(-50%) scale(0.8); padding: 6px 14px;
+  font: 400 18px/1 var(--stencil); letter-spacing: 2px; color: #1a0d00; background: radial-gradient(circle, #ffd76a, #ff9a1a); border: 2px solid #fff3c4;
+  box-shadow: 0 0 30px rgba(255, 170, 40, 0.9); opacity: 0; transition: opacity 0.2s, transform 0.2s; }
+.g-lamp.on { opacity: 1; transform: translateX(-50%) scale(1); animation: lamp 1.2s ease-in-out infinite; }
+@keyframes lamp { 50% { box-shadow: 0 0 10px rgba(255, 170, 40, 0.4); } }
+.g-camo { position: absolute; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 14px; align-items: baseline;
+  font: 600 11px var(--head); letter-spacing: 1.5px; color: var(--dim); white-space: nowrap; }
+.g-camo b { color: var(--text); font-size: 13px; }
+.g-camo small { color: #7dff7a; font-size: 11px; letter-spacing: 1px; }
+.g-shell.dead .g-camo { visibility: hidden; }
+.g-roster div.unseen span::after { content: ' ?'; color: var(--faint); }
+.g-roster div.unseen { opacity: 0.6; }
+@media (pointer: coarse) { .g-camo { bottom: calc(70px + env(safe-area-inset-bottom)); } .g-lamp { top: calc(84px + env(safe-area-inset-top)); } }

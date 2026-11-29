@@ -105,7 +105,7 @@ export function addRocks(world, okSpot, count) {
   const M = propMaterials(), rng = world.rng;
   const variants = [0, 1, 2].map((k) => ({ geo: rockGeometry((x, y) => world.noise(x, y), k), list: [] }));
   for (let tries = 0, clusters = 0; clusters < count && tries < 3000; tries++) {
-    const x = (rng() - 0.5) * 380, z = (rng() - 0.5) * 380;
+    const x = (rng() - 0.5) * world.size * 0.9, z = (rng() - 0.5) * world.size * 0.9;
     if (!okSpot(x, z)) continue;
     clusters++;
     const big = 1.6 + rng() * rng() * 4;
@@ -160,19 +160,19 @@ export function treeSpecies(rng) {
   return [{ trunk: trunkPine, crown: pine, crownMat: 'pine' }, { trunk: trunkLeaf, crown: leaf, crownMat: 'leaf' }];
 }
 
-export function addGrassAndBushes(world, quality, avoid) {
+export function addGrassAndBushes(world, quality, avoid, okSpot) {
   const M = propMaterials(), rng = world.rng;
   // grass tufts: two crossed cards, normals up so they light like the ground
   const a = new THREE.PlaneGeometry(1.3, 0.9).translate(0, 0.42, 0);
   const tuft = mergeGeometries([0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((r) => a.clone().rotateY(r)));
   const nrm = tuft.attributes.normal;
   for (let i = 0; i < nrm.count; i++) nrm.setXYZ(i, 0, 1, 0);
-  const n = Math.round(7000 * quality);
+  const n = Math.round(16000 * quality);
   const grass = new THREE.InstancedMesh(tuft, M.grass, n);
   const col = new THREE.Color();
   let k = 0;
   for (let tries = 0; k < n && tries < n * 6; tries++) {
-    const x = (rng() - 0.5) * 380, z = (rng() - 0.5) * 380;
+    const x = (rng() - 0.5) * world.size * 0.92, z = (rng() - 0.5) * world.size * 0.92;
     const t = world.groundAt(x, z);
     if ((t !== 0 && t !== 4) || world.noise(x * 0.05, z * 0.05) < -0.15 || avoid(x, z)) continue;
     const s = 0.7 + rng() * 0.7;
@@ -186,18 +186,32 @@ export function addGrassAndBushes(world, quality, avoid) {
 
   const bushGeo = tint(mergeGeometries([[0, 0.5, 0, 0.9], [0.7, 0.4, 0.2, 0.6], [-0.6, 0.35, -0.3, 0.65]].map(([x, y, z, r]) =>
     jitter(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z).toNonIndexed(), 0.2, rng))), (c, x, y) => c.setRGB(0.16 + y * 0.05, 0.25 + y * 0.06, 0.1));
-  const nb = Math.round(260 * quality);
-  const bushes = new THREE.InstancedMesh(bushGeo, M.leaf, nb);
+  // Bushes give camouflage: scattered singles plus bush lines along forest edges and slopes
+  const spots = [];
+  for (let tries = 0; spots.length < 380 && tries < 20000; tries++) {
+    const x = (rng() - 0.5) * world.size * 0.9, z = (rng() - 0.5) * world.size * 0.9;
+    if (!okSpot(x, z, 30) || avoid(x, z)) continue;
+    const t = world.groundAt(x, z);
+    if (t === 2 || t === 5) continue;
+    const line = rng() < 0.55, n = line ? 3 + Math.floor(rng() * 5) : 1, a = rng() * Math.PI;
+    for (let k = 0; k < n; k++) {
+      const bx = x + Math.cos(a) * k * 3.6, bz = z + Math.sin(a) * k * 3.6;
+      if (world.groundAt(bx, bz) === 2 || avoid(bx, bz)) continue;
+      spots.push([bx, bz, 1.5 + rng() * 1.1]);
+    }
+  }
+  const nb = spots.length;
+  const bushes = new THREE.InstancedMesh(bushGeo, M.leaf, Math.max(1, nb));
+  const out = [];
   let j = 0;
-  for (let tries = 0; j < nb && tries < nb * 8; tries++) {
-    const x = (rng() - 0.5) * 380, z = (rng() - 0.5) * 380, t = world.groundAt(x, z);
-    if ((t !== 0 && t !== 1) || avoid(x, z)) continue;
-    const s = 0.8 + rng() * 1.2;
-    bushes.setMatrixAt(j++, M4(x, world.heightAt(x, z) - 0.2, z, rng() * 6.283, 0, 0, s, s * 0.8, s));
+  for (const [x, z, s] of spots) {
+    bushes.setMatrixAt(j++, M4(x, world.heightAt(x, z) - 0.25, z, rng() * 6.283, 0, 0, s * 1.15, s * 1.05, s * 1.15));
+    out.push({ x, z, r: s * 1.25 });
   }
   bushes.count = j;
   bushes.castShadow = bushes.receiveShadow = true;
   world.scene.add(bushes);
+  return out;
 }
 
 // ---------------------------------------------------------------- houses
@@ -360,10 +374,10 @@ export function addRoadside(world, pts) {
 
 export function addClouds(scene, rng) {
   const tex = TX.cloud(), clouds = [];
-  for (let i = 0; i < 16; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.55 + rng() * 0.3, fog: false, depthWrite: false }));
+  for (let i = 0; i < 34; i++) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.3 + rng() * 0.25, fog: false, depthWrite: false }));
     s.scale.set(260 + rng() * 200, 110 + rng() * 60, 1);
-    s.position.set((rng() - 0.5) * 1100, 190 + rng() * 120, (rng() - 0.5) * 1100);
+    s.position.set((rng() - 0.5) * 2600, 380 + rng() * 220, (rng() - 0.5) * 2600);
     scene.add(s);
     clouds.push(s);
   }

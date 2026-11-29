@@ -90,6 +90,7 @@ export class GameAudio {
   }
   ground(dist = 0) { this.noiseHit({ type: 'lowpass', freq: 700, sweep: 120, dur: 0.5, gain: 0.5, dist }); }
   reload() { this.tone({ type: 'square', f0: 1500, f1: 1400, dur: 0.03, gain: 0.08 }); setTimeout(() => this.tone({ type: 'square', f0: 1100, f1: 1000, dur: 0.04, gain: 0.08 }), 70); }
+  spotted() { this.tone({ type: 'square', f0: 880, f1: 860, dur: 0.12, gain: 0.12 }); setTimeout(() => this.tone({ type: 'square', f0: 1180, f1: 1160, dur: 0.18, gain: 0.12 }), 140); }
   click() { this.tone({ type: 'triangle', f0: 900, f1: 600, dur: 0.06, gain: 0.12 }); }
   stopEngine() { this.engine(0, false); }
 }

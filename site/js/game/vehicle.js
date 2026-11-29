@@ -9,7 +9,7 @@ export const SPECS = {
     name: 'Strider MBT', team: 0, paint: 'nato', hp: 1900,
     dims: { L: 7.4, W: 3.7, H: 1.55, trackW: 0.62, wheelR: 0.34, wheels: 7, ufp: 12, tl: 3.9, tw: 2.9, th: 0.72, tx: 0.15, turret: 'wedge', gunLen: 5.6, gunR: 0.1 },
     armor: { ufp: 130, lfp: 70, belly: 20, roof: 30, rear: 45, side: 75, track: 25, tfront: 270, tside: 110, trear: 55, troof: 35, mantlet: 230 },
-    maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, yaw: 0.95, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-0.175, 0.36],
+    maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, yaw: 0.95, view: 350, camo: 0.18, camoMove: 0.55, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-0.175, 0.36],
     reload: 4.2, aimTime: 1.7, disp: 0.3,
     ammo: { AP: { dmg: 360, pen: 270, speed: 330 }, HE: { dmg: 480, pen: 60, speed: 230, splash: 8 } },
   },
@@ -17,7 +17,7 @@ export const SPECS = {
     name: 'Lynx scout', team: 1, paint: 'enemy', hp: 780,
     dims: { L: 5.4, W: 2.9, H: 1.3, trackW: 0.5, wheelR: 0.3, wheels: 5, ufp: 34, tl: 2.3, tw: 2.0, th: 0.62, tx: -0.2, turret: 'box', gunLen: 3.5, gunR: 0.065 },
     armor: { ufp: 40, lfp: 30, belly: 15, roof: 15, rear: 20, side: 25, track: 15, tfront: 50, tside: 30, trear: 20, troof: 15, mantlet: 60 },
-    maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, yaw: 1.25, turretSpeed: 1.3, elevSpeed: 0.6, elev: [-0.16, 0.36],
+    maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, yaw: 1.25, view: 445, camo: 0.45, camoMove: 1.0, turretSpeed: 1.3, elevSpeed: 0.6, elev: [-0.16, 0.36],
     reload: 3.2, aimTime: 1.4, disp: 0.42,
     ammo: { AP: { dmg: 160, pen: 150, speed: 300 }, HE: { dmg: 230, pen: 40, speed: 220, splash: 5 } },
   },
@@ -25,7 +25,7 @@ export const SPECS = {
     name: 'Warden medium', team: 1, paint: 'enemy', hp: 1150,
     dims: { L: 6.4, W: 3.25, H: 1.55, trackW: 0.56, wheelR: 0.38, wheels: 5, ufp: 27, tl: 2.9, tw: 2.4, th: 0.8, tx: 0, turret: 'box', gunLen: 4.4, gunR: 0.085 },
     armor: { ufp: 100, lfp: 60, belly: 20, roof: 22, rear: 35, side: 50, track: 20, tfront: 170, tside: 85, trear: 45, troof: 25, mantlet: 170 },
-    maxF: 15, maxR: 7, accel: 4.2, turn: 3.6, yaw: 0.9, turretSpeed: 0.85, elevSpeed: 0.45, elev: [-0.12, 0.33],
+    maxF: 15, maxR: 7, accel: 4.2, turn: 3.6, yaw: 0.9, view: 390, camo: 0.3, camoMove: 0.75, turretSpeed: 0.85, elevSpeed: 0.45, elev: [-0.12, 0.33],
     reload: 5, aimTime: 2, disp: 0.36,
     ammo: { AP: { dmg: 250, pen: 200, speed: 300 }, HE: { dmg: 340, pen: 50, speed: 220, splash: 6.5 } },
   },
@@ -33,7 +33,7 @@ export const SPECS = {
     name: 'Bastion heavy', team: 1, paint: 'enemy', hp: 1700,
     dims: { L: 7.3, W: 3.65, H: 1.85, trackW: 0.66, wheelR: 0.4, wheels: 6, ufp: 34, tl: 3.3, tw: 2.9, th: 1.0, tx: -0.1, turret: 'round', gunLen: 5.2, gunR: 0.12 },
     armor: { ufp: 160, lfp: 90, belly: 25, roof: 30, rear: 60, side: 90, track: 30, tfront: 250, tside: 150, trear: 80, troof: 40, mantlet: 260 },
-    maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, yaw: 0.62, turretSpeed: 0.6, elevSpeed: 0.35, elev: [-0.1, 0.3],
+    maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, yaw: 0.62, view: 330, camo: 0.12, camoMove: 0.5, turretSpeed: 0.6, elevSpeed: 0.35, elev: [-0.1, 0.3],
     reload: 7, aimTime: 2.4, disp: 0.38,
     ammo: { AP: { dmg: 360, pen: 245, speed: 290 }, HE: { dmg: 480, pen: 65, speed: 210, splash: 8 } },
   },
@@ -385,6 +385,8 @@ export class Vehicle {
     this.turretYaw = 0; this.gunPitch = 0; this.turretRate = 0;
     this.hp = this.spec.hp;
     this.stats = { damage: 0, kills: 0, blocked: 0, hits: 0, shots: 0, received: 0 };
+    this.lastFire = -99;
+    this.spottedBy = [0, 0]; // time until which each team sees this vehicle
     this.alive = true;
     this.reloadLeft = 0;
     this.dispersion = this.spec.disp * 2;
@@ -560,6 +562,7 @@ export class Vehicle {
     const v = new THREE.Vector3().crossVectors(u, dir).normalize();
     dir.addScaledVector(u, Math.tan(a) * Math.cos(t)).addScaledVector(v, Math.tan(a) * Math.sin(t)).normalize();
     this.reloadLeft = this.spec.reload;
+    this.lastFire = this.game.time;
     this.recoil = 0;
     this.dispersion *= 1.9;
     this.pitchV += 0.6 * Math.cos(this.turretYaw);

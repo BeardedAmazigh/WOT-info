@@ -37,11 +37,20 @@ class AI {
     const a = Math.random() * Math.PI * 2, r = Math.random() * CAP_R * 0.55;
     this.capSpot = new THREE.Vector3(CAP.x + Math.cos(a) * r, 0, CAP.y + Math.sin(a) * r);
     this.firstShot = game.time + 3 + Math.random() * 3;
+    if (this.role === 'scout') this.bush = this.pickBush();
+  }
+  /** A bush on the forward edge of our half, to sit in and spot from. */
+  pickBush() {
+    const v = this.v, dirZ = v.team === 0 ? -1 : 1;
+    const cands = this.g.world.bushes.filter((b) => (b.z - CAP.y) * -dirZ > 40 && (b.z - CAP.y) * -dirZ < 220 && Math.abs(b.x) < 320);
+    if (!cands.length) return null;
+    const b = cands[Math.floor(Math.random() * cands.length)];
+    return new THREE.Vector3(b.x, 0, b.z);
   }
   pickTarget() {
     const v = this.v;
-    const foes = this.g.vehicles.filter((o) => o.alive && o.team !== v.team)
-      .map((o) => [o, o.pos.distanceTo(v.pos)]).filter(([, d]) => d < 330).sort((a, b) => a[1] - b[1]).slice(0, 3);
+    const foes = this.g.vehicles.filter((o) => o.alive && o.team !== v.team && o.spottedBy[v.team] > this.g.time)
+      .map((o) => [o, o.pos.distanceTo(v.pos)]).filter(([, d]) => d < 480).sort((a, b) => a[1] - b[1]).slice(0, 3);
     for (const [o] of foes) if (this.g.lineOfSight(v, o)) { this.target = o; this.los = true; this.lastSeen = o.pos.clone(); return; }
     this.los = false;
     if (this.target && !this.target.alive) this.target = null;
@@ -86,6 +95,9 @@ class AI {
       else if (dist < this.range - 30) { throttle = -0.7; faceDir = dirTo; }
       else if (v.key === 'medium') { target = v.pos.clone().addScaledVector(perp, this.strafe * 30); throttle = 0.6; }
       else { throttle = 0; faceDir = dirTo; }
+    } else if (this.role === 'scout' && this.bush && !this.lastSeen) {
+      if (Math.hypot(this.bush.x - v.pos.x, this.bush.z - v.pos.z) < 2.5) { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
+      else target = this.bush;
     } else if (this.role === 'cap' || !this.lastSeen) {
       if (dCap < CAP_R * 0.7 && this.role === 'cap') { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
       else target = this.capSpot;
@@ -145,7 +157,7 @@ const NAMES = [
   ['Viper', 'Anvil', 'Rook', 'Halberd', 'Talon', 'Mako'],
   ['Raven', 'Basilisk', 'Cinder', 'Grizzly', 'Onyx', 'Specter', 'Wolfram'],
 ];
-const BATTLE_TIME = 480;
+const BATTLE_TIME = 600;
 
 // ---------------------------------------------------------------- game
 export function mountGame(stage) {
@@ -181,12 +193,12 @@ class Game {
     stage.appendChild(this.canvas);
 
     const scene = (this.scene = new THREE.Scene());
-    scene.fog = new THREE.Fog(0x9a8f7a, 90, 470);
+    scene.fog = new THREE.Fog(0x9a8f7a, 220, 1100);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = this.envTex;
     pmrem.dispose();
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 2000);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 4000);
     scene.add(new THREE.HemisphereLight(0xc9d4e0, 0x4a4030, 0.75));
     const sun = (this.sun = new THREE.DirectionalLight(0xffe2b8, 2.6));
     sun.castShadow = true;
@@ -308,7 +320,7 @@ class Game {
     this.welcome.innerHTML = `
       <div class="g-badge">Mini game</div>
       <h2 class="stencil">Operation Ironvale</h2>
-      <p>7 vs 7. Destroy the enemy team or capture the flag in the middle of the valley. Angle your armour, aim for weak spots, and use HE to flush tanks out of cover.</p>
+      <p>7 vs 7 on a 900 m battlefield. Spot before you're spotted: bushes and fallen trees hide you, moving and firing give you away. Destroy the enemy team or capture the flag. Angle your armour, aim for weak spots, and use HE to flush tanks out of cover.</p>
       <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
       <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
       <div class="g-keys"></div>
@@ -328,6 +340,8 @@ class Game {
         <div class="g-roster ally"></div><div class="g-roster foe"></div>
         <div class="g-spec"></div>
         <div class="g-dlog" aria-live="polite"></div>
+        <div class="g-lamp" title="You have been spotted">SPOTTED!</div>
+        <div class="g-camo"></div>
         <div class="g-board" hidden></div>
         <canvas class="g-minimap" width="180" height="180"></canvas>
         <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/></svg><span class="g-xinfo"></span></div>
@@ -356,7 +370,7 @@ class Game {
     const $ = (s) => shell.querySelector(s);
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
-      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), lamp: $('.g-lamp'), camo: $('.g-camo'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
@@ -595,6 +609,7 @@ class Game {
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
         <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <p>Spotting: you see enemies inside your view range minus their camouflage, if nothing blocks the line of sight; allies share what they spot. Scouts see furthest and hide best, heavies the least. Standing in a bush (+28%) or beside a tree you knocked down (+18%) boosts camo; moving lowers it for heavier tanks; firing cuts it sharply for 4 s. The SPOTTED! lamp means the enemy can see you.</p>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (more tanks inside = faster, up to 3; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
   score() { return Math.round(this.stats.damage + this.stats.kills * 400 + (this.outcome?.result === 'win' ? 2000 : this.outcome?.result === 'draw' ? 500 : 0)); }
@@ -972,6 +987,53 @@ class Game {
     return !hit || hit.object.userData.vehicle.team !== v.team || !hit.object.userData.vehicle.alive;
   }
 
+  /** Camouflage of a vehicle right now (0..0.9). */
+  camoOf(v) {
+    const s = v.spec;
+    const moving = Math.abs(v.speed) > 0.8 || Math.abs(v.yawRate) > 0.12;
+    let c = s.camo * (moving ? s.camoMove : 1);
+    const bush = this.world.bushCamo(v.pos.x, v.pos.z), tree = this.world.fallenCamo(v.pos.x, v.pos.z);
+    c += bush + tree;
+    const fired = this.time - v.lastFire < 4;
+    if (fired) c *= 0.3;
+    v.camoInfo = { value: Math.min(0.9, c), moving, bush: bush > 0, tree: tree > 0, fired };
+    return v.camoInfo.value;
+  }
+  sightLine(a, b) {
+    const from = a.pos.clone(); from.y += a.spec.dims.H + a.spec.dims.th + 0.6;
+    for (const yOff of [0.4, a === b ? 0 : b.spec.dims.H + b.spec.dims.th]) {
+      const to = b.pos.clone(); to.y += yOff + 0.3;
+      if (this.world.raycastTerrain(from, to)) continue;
+      const d = to.clone().sub(from), len = d.length();
+      this.ray.set(from, d.normalize()); this.ray.near = 0; this.ray.far = len;
+      if (this.ray.intersectObjects(this.world.blockers, false).length === 0) return true;
+    }
+    return false;
+  }
+  updateSpotting() {
+    const t = this.time, wasSpotted = this.player.spottedBy[1] > t;
+    for (const target of this.vehicles) {
+      if (!target.alive) { target.spottedBy = [Infinity, Infinity]; continue; }
+      const camo = this.camoOf(target);
+      for (const obs of this.vehicles) {
+        if (!obs.alive || obs.team === target.team || target.spottedBy[obs.team] > t + 1.5) continue;
+        const d = obs.pos.distanceTo(target.pos), view = obs.spec.view;
+        const spotDist = Math.max(50, view - (view - 50) * camo);
+        if (d <= spotDist && this.sightLine(obs, target)) target.spottedBy[obs.team] = t + 2;
+      }
+    }
+    const now = this.player.alive && this.player.spottedBy[1] > t;
+    if (now && !wasSpotted && this.state === 'playing') { this.audio.spotted?.(); this.ui.lamp.classList.remove('on'); void this.ui.lamp.offsetWidth; }
+    this.ui.lamp.classList.toggle('on', now);
+    // enemies the team can't see are hidden from the player
+    for (const v of this.vehicles) {
+      if (v.team === 0 || !v.alive) { v.root.visible = !(v === this.player && this.sniper); continue; }
+      const seen = v.spottedBy[0] > t || this.state === 'preview';
+      v.root.visible = seen;
+      if (seen) v.lastSeenAt = v.pos.clone();
+    }
+  }
+
   lineOfSight(a, b) {
     const from = a.pos.clone(); from.y += a.spec.dims.H + a.spec.dims.th + 0.3;
     const to = b.center;
@@ -1122,11 +1184,15 @@ class Game {
     this.ui.capTxt.textContent = cap.contested ? 'CONTESTED' : cap.team === 0 ? `ALLIES CAPTURING ${Math.floor(cap.progress[0])}%` : cap.team === 1 ? `ENEMY CAPTURING ${Math.floor(cap.progress[1])}%` : 'CAPTURE POINT';
     this.ui.capTxt.dataset.s = cap.contested ? 'c' : cap.team === 0 ? 'a' : cap.team === 1 ? 'e' : '';
     if ((this.frameN || 0) % 10 === 0) {
-      const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
+      const row = (v) => `<div class="${v.alive ? '' : 'dead'}${v === this.player ? ' me' : ''}${v.team === 1 && v.alive && !(v.spottedBy[0] > this.time) ? ' unseen' : ''}"><span>${v.name.split(' · ')[0]}</span><small>${v.spec.name.split(' ')[0]}</small><i style="width:${(v.hp / v.spec.hp) * 100}%"></i></div>`;
       this.ui.rosterA.innerHTML = this.vehicles.filter((v) => v.team === 0).map(row).join('');
       this.ui.rosterE.innerHTML = this.vehicles.filter((v) => v.team === 1).map(row).join('');
     }
     this.shell.classList.toggle('dead', !p.alive);
+    if (p.alive && p.camoInfo && (this.frameN || 0) % 6 === 0) {
+      const ci = p.camoInfo, tags = [ci.bush && 'in bush', ci.tree && 'fallen tree', ci.moving && 'moving', ci.fired && 'fired'].filter(Boolean);
+      this.ui.camo.innerHTML = `<span>VIEW <b>${p.spec.view} m</b></span><span>CAMO <b>${Math.round(ci.value * 100)}%</b></span>${tags.length ? `<small>${tags.join(' · ')}</small>` : ''}`;
+    }
     this.ui.spec.textContent = !p.alive && this.spectate ? `WATCHING ${this.spectate.name.toUpperCase()} · CLICK FOR NEXT` : '';
 
     // Enemy health bars
@@ -1134,7 +1200,7 @@ class Game {
     for (const v of this.vehicles) {
       if (v === p || !v.alive) continue;
       const d = v.pos.distanceTo(this.camera.position);
-      if (d > 320 || (v.team === 0 && d > 140)) continue;
+      if (d > 500 || (v.team === 0 && d > 140) || (v.team === 1 && !(v.spottedBy[0] > this.time))) continue;
       const q = v.pos.clone(); q.y += v.spec.dims.H + v.spec.dims.th + 1.6;
       q.project(cam);
       if (q.z > 1 || Math.abs(q.x) > 1.05 || Math.abs(q.y) > 1.05) continue;
@@ -1163,11 +1229,15 @@ class Game {
       const [x, y] = toM(v.pos.x, v.pos.z);
       if (v === this.player) continue;
       if (!v.alive) { g.strokeStyle = 'rgba(30,30,30,0.9)'; g.beginPath(); g.moveTo(x - 3, y - 3); g.lineTo(x + 3, y + 3); g.moveTo(x + 3, y - 3); g.lineTo(x - 3, y + 3); g.stroke(); continue; }
-      if (v.team === 1 && !this.vehicles.some((a) => a.team === 0 && a.alive && a.pos.distanceTo(v.pos) < 300)) continue;
+      if (v.team === 1 && !(v.spottedBy[0] > this.time)) {
+        if (v.lastSeenAt) { const [lx, ly] = toM(v.lastSeenAt.x, v.lastSeenAt.z); g.strokeStyle = 'rgba(255,110,90,0.55)'; g.strokeRect(lx - 2.5, ly - 2.5, 5, 5); }
+        continue;
+      }
       g.fillStyle = v.team === 0 ? '#4cdb6a' : '#ff4d3a';
       g.beginPath(); g.arc(x, y, 4, 0, 6.283); g.fill();
     }
     const p = this.player, [px, py] = toM(p.pos.x, p.pos.z);
+    if (p.alive) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.setLineDash([3, 3]); g.beginPath(); g.arc(px, py, (p.spec.view / MAP) * S, 0, 6.283); g.stroke(); g.setLineDash([]); }
     // view cone
     g.fillStyle = 'rgba(255,240,200,0.18)';
     g.beginPath(); g.moveTo(px, py);
@@ -1253,6 +1323,7 @@ class Game {
     for (const v of this.vehicles) { v.update(dt); this.vehicleFx(v, dt); }
     this.updateShells(dt);
     this.updateCapture(dt);
+    if (this.state !== 'preview' && (this.spotT = (this.spotT || 0) - dt) <= 0) { this.spotT = 0.25; this.updateSpotting(); }
     for (const w of this.wrecks) { w.t += dt; if (w.t < 40) this.fx.burn(w.v.center, Math.max(0.15, 1 - w.t / 40)); }
     this.world.update(dt);
     this.fx.update(dt);
