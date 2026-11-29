@@ -91,12 +91,28 @@ class AI {
       else target = this.capSpot;
     } else target = this.lastSeen;
 
+    // Gun can't reach the target: drive to a better firing position
+    if (T && this.los && v.elevNeed && !defend) {
+      this.elevT = (this.elevT || 0) + dt;
+      const toward = v.elevNeed < 0 ? 1 : -1;            // target below -> crest forward; above -> back off the slope
+      faceDir = null;
+      target = this.elevT > 4 ? v.pos.clone().add(new THREE.Vector3(-to.z, 0, to.x).normalize().multiplyScalar(this.strafe * 25)) : null;
+      if (!target) {
+        const want = Math.atan2(-to.z, to.x), diff = wrap(want - v.heading);
+        const facing = Math.abs(diff) < Math.PI / 2;      // drive along the line to the target, nose first if possible
+        throttle = 0.65 * toward * (facing ? 1 : -1);
+        faceDir = facing ? to.clone().normalize() : to.clone().normalize().negate();
+      }
+      if (this.elevT > 8) this.elevT = 0;
+    } else this.elevT = 0;
+
     let steer = 0;
     if (faceDir) {
-      const want = Math.atan2(-faceDir.z, faceDir.x) + (v.key === 'heavy' ? 0.35 * this.strafe : 0);
+      const want = Math.atan2(-faceDir.z, faceDir.x) + (v.key === 'heavy' && !v.elevNeed ? 0.35 * this.strafe : 0);
       steer = Math.max(-1, Math.min(1, -wrap(want - v.heading) * 2.5));
       if (Math.abs(steer) < 0.15) steer = 0;
-    } else if (target) {
+    }
+    if (!faceDir && target) {
       if (Math.hypot(target.x - v.pos.x, target.z - v.pos.z) < 6) { throttle = 0; }
       else {
         const want = Math.atan2(-(target.z - v.pos.z), target.x - v.pos.x);
@@ -149,6 +165,7 @@ class Game {
     this.wrecks = [];
     this.keys = {};
     this.controls = new Controls();
+    this.selectedKey = SPECS[store.get('game:tank', 'player')] ? store.get('game:tank', 'player') : 'player';
     this.camYaw = Math.PI / 2; this.camPitch = -0.1; this.camDist = 13; this.sniper = false; this.zoom = 0;
     this.shake = 0;
 
@@ -292,12 +309,14 @@ class Game {
       <div class="g-badge">Mini game</div>
       <h2 class="stencil">Operation Ironvale</h2>
       <p>7 vs 7. Destroy the enemy team or capture the flag in the middle of the valley. Angle your armour, aim for weak spots, and use HE to flush tanks out of cover.</p>
+      <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
       <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
       <div class="g-keys"></div>
       ${best ? `<div class="g-best">Best score <b>${best.toLocaleString('en-US')}</b></div>` : ''}`;
     this.stage.appendChild(this.welcome);
     this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
     this.welcome.querySelector('.g-ctrl')?.addEventListener('click', () => this.openControls());
+    this.drawPicker();
 
     const shell = (this.shell = document.createElement('div'));
     shell.className = 'g-shell';
@@ -308,6 +327,8 @@ class Game {
         <div class="g-cap"><div class="g-capbar"><i class="a"></i><i class="e"></i></div><span class="g-captxt">CAPTURE POINT</span></div>
         <div class="g-roster ally"></div><div class="g-roster foe"></div>
         <div class="g-spec"></div>
+        <div class="g-dlog" aria-live="polite"></div>
+        <div class="g-board" hidden></div>
         <canvas class="g-minimap" width="180" height="180"></canvas>
         <div class="g-xhair"><svg viewBox="-60 -60 120 120"><circle class="g-disp" r="20"/><circle class="g-reload" r="26" transform="rotate(-90)"/><path class="g-tick" d="M-6 0H-2M2 0H6M0 -6V-2M0 2V6"/></svg><span class="g-xinfo"></span></div>
         <div class="g-dot"></div>
@@ -335,7 +356,7 @@ class Game {
     const $ = (s) => shell.querySelector(s);
     this.ui = {
       countA: $('.g-count.ally'), countE: $('.g-count.foe'), timer: $('.g-timer'), capA: $('.g-capbar .a'), capE: $('.g-capbar .e'), capTxt: $('.g-captxt'),
-      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
+      rosterA: $('.g-roster.ally'), rosterE: $('.g-roster.foe'), spec: $('.g-spec'), dlog: $('.g-dlog'), board: $('.g-board'), mini: $('.g-minimap'), xhair: $('.g-xhair'), disp: $('.g-disp'), reload: $('.g-reload'),
       xinfo: $('.g-xinfo'), msgs: $('.g-msgs'), bars: $('.g-bars'), dmgdir: $('.g-dmgdir'), flash: $('.g-flash'), scope: $('.g-scope'),
       hp: $('.g-hp i'), hpTxt: $('.g-hp b'), speed: $('.g-speed b'), ammo: [...shell.querySelectorAll('.g-ammo button')], rl: $('.g-rl span'),
       menu: $('.g-menu'), banner: $('.g-banner'), stick: $('.g-stick'), knob: $('.g-stick i'),
@@ -345,6 +366,33 @@ class Game {
     this.barPool = [];
     this.refreshLabels();
     this.controls.ready.then(() => this.refreshLabels());
+  }
+
+  drawPicker() {
+    const keys = ['player', 'light', 'medium', 'heavy'];
+    const stat = (k) => {
+      const s = SPECS[k], ap = s.ammo.AP;
+      return {
+        armour: (s.armor.tfront + s.armor.ufp * 1.6 + s.armor.side) / (270 + 130 * 1.6 + 90),
+        fire: ((ap.dmg * 60) / s.reload) / ((360 * 60) / 4.2) * 0.6 + (ap.pen / 270) * 0.4,
+        mobility: (s.maxF / 20) * 0.6 + (s.yaw / 1.25) * 0.4,
+        hp: s.hp / 1900,
+      };
+    };
+    const el = this.welcome.querySelector('.g-pick');
+    el.innerHTML = keys.map((k) => {
+      const st = stat(k), sp = SPECS[k];
+      const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
+      return `<button type="button" class="g-pcard ${k === this.selectedKey ? 'on' : ''}" data-k="${k}" role="radio" aria-checked="${k === this.selectedKey}">
+        <b>${sp.name}</b><small>${{ player: 'Main battle tank', light: 'Light · scout', medium: 'Medium', heavy: 'Heavy' }[k]} · ${sp.hp} HP</small>
+        ${bar('Armour', st.armour)}${bar('Firepower', st.fire)}${bar('Mobility', st.mobility)}</button>`;
+    }).join('');
+    el.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
+      this.selectedKey = b.dataset.k;
+      store.set('game:tank', this.selectedKey);
+      this.drawPicker();
+      if (this.state === 'preview') this.setupPreview();
+    }));
   }
 
   keysHint() {
@@ -401,7 +449,7 @@ class Game {
   setupPreview() {
     this.clearEntities();
     const sx = SPAWN_PLAYER.x, sz = SPAWN_PLAYER.y;
-    this.player = this.addVehicle('player', sx, sz - 20, Math.PI / 2 + 0.3, 0);
+    this.player = this.addVehicle(this.selectedKey, sx, sz - 20, Math.PI / 2 + 0.3, 0);
     const e1 = this.addVehicle('heavy', sx - 16, sz - 48, -Math.PI / 2 + 0.5, 1);
     const e2 = this.addVehicle('medium', sx + 18, sz - 52, -Math.PI / 2 - 0.4, 1);
     this.previewTanks = [this.player, e1, e2];
@@ -431,7 +479,9 @@ class Game {
     this.audio.init();
     this.audio.click();
     this.clearEntities();
-    this.player = this.addVehicle('player', SPAWN_PLAYER.x, SPAWN_PLAYER.y, Math.PI / 2, 0, 'You');
+    this.player = this.addVehicle(this.selectedKey, SPAWN_PLAYER.x, SPAWN_PLAYER.y, Math.PI / 2, 0, `You · ${SPECS[this.selectedKey].name}`);
+    this.ui.ammo.forEach((b) => { const am = this.player.spec.ammo[b.dataset.ammo]; b.querySelector('small').textContent = b.dataset.ammo === 'AP' ? `${am.pen} mm` : `${am.dmg} dmg`; });
+    this.ui.dlog.innerHTML = '';
     this.player.ammo = 'AP';
     const lineups = [['light', 'medium', 'heavy', 'medium', 'light', 'medium'], ['light', 'medium', 'heavy', 'medium', 'heavy', 'light', 'medium']];
     const slots = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24]]];
@@ -455,6 +505,7 @@ class Game {
     this.controls.clear();
     this.shell.hidden = false;
     this.ui.menu.hidden = true;
+    this.showBoard(false);
     this.shell.prepend(this.canvas);
     document.documentElement.classList.add('g-playing');
     this.resize();
@@ -496,7 +547,7 @@ class Game {
     const s = this.stats, o = this.outcome || { result: 'lose', reason: '' }, score = this.score();
     const best = Math.max(store.get('game:best', 0), score);
     store.set('game:best', best);
-    const acc = s.shots ? Math.round((s.hits / s.shots) * 100) : 0;
+    const ps = this.player.stats, acc = ps.shots ? Math.round((Math.min(ps.hits, ps.shots) / ps.shots) * 100) : 0;
     const title = { win: 'Victory', lose: 'Defeat', draw: 'Draw' }[o.result];
     this.menu(`<h3 class="stencil g-res-${o.result}">${title}</h3><p class="g-reason">${o.reason}</p>
       <div class="g-result">
@@ -504,7 +555,9 @@ class Game {
         <div><span>Your kills</span><b>${s.kills}</b></div><div><span>Damage dealt</span><b>${Math.round(s.damage).toLocaleString('en-US')}</b></div>
         <div><span>Accuracy</span><b>${acc}%</b></div><div><span>Survived</span><b>${this.player.alive ? 'Yes' : 'No'}</b></div>
       </div>
+      ${this.scoreboardHtml()}
       <div class="g-menu-btns"><button class="btn primary" data-act="restart">Play again</button><button class="btn" data-act="quit">Exit game</button></div>`);
+    this.ui.menu.querySelector('.g-panel').classList.add('wide');
   }
   menu(html) {
     const m = this.ui.menu;
@@ -541,7 +594,7 @@ class Game {
       ? '<p>Left stick: drive and turn · Drag on the right: aim the turret · FIRE: shoot · AP/HE: switch ammo · SCOPE: sniper view</p>'
       : `<table><tr><td>${this.controls.primary('forward')} / ${this.controls.primary('back')}</td><td>Forward / reverse</td></tr><tr><td>${this.controls.primary('left')} / ${this.controls.primary('right')}</td><td>Turn (on the spot when stopped)</td></tr>
         <tr><td>Mouse</td><td>Aim turret and gun</td></tr><tr><td>Left click</td><td>Fire</td></tr><tr><td>${this.controls.primary('ap')} / ${this.controls.primary('he')}</td><td>Armour piercing / high explosive</td></tr>
-        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
+        <tr><td>${this.controls.primary('sniper')} · wheel</td><td>Sniper view · zoom</td></tr><tr><td>Click (when destroyed)</td><td>Watch the next ally</td></tr><tr><td>${this.controls.primary('board')} (hold)</td><td>Scoreboard</td></tr><tr><td>${this.controls.primary('mute')}</td><td>Mute</td></tr><tr><td>Esc · ${this.controls.primary('pause')}</td><td>Pause</td></tr></table>
         <p>Win by destroying all 7 enemies or by holding the flag circle until the capture bar fills (more tanks inside = faster, up to 3; enemies inside freeze it; damaging a capturer knocks it back). AP penetrates armour; angled plates are effectively thicker and steep hits ricochet. Lower plates, sides and rear are weaker. HE barely penetrates but its blast damages tanks behind cover. The reticle turns green where your shell should penetrate.</p>`;
   }
   score() { return Math.round(this.stats.damage + this.stats.kills * 400 + (this.outcome?.result === 'win' ? 2000 : this.outcome?.result === 'draw' ? 500 : 0)); }
@@ -568,6 +621,38 @@ class Game {
     void b.offsetWidth;
     b.classList.add('show');
   }
+  /** Running battle log of damage dealt (out) and received (in). */
+  dlog(dir, kind, who, text, dmg) {
+    if (!this.ui?.dlog || this.state === 'preview') return;
+    const el = document.createElement('div');
+    el.className = `g-dl ${dir} ${kind}`;
+    const name = who ? who.name.replace(' · ', ' <small>') + (who.name.includes(' · ') ? '</small>' : '') : '';
+    el.innerHTML = `<span class="g-dl-arrow">${dir === 'out' ? '▶' : '◀'}</span><span class="g-dl-who">${name}</span><span class="g-dl-what">${text}</span>`;
+    this.ui.dlog.prepend(el);
+    while (this.ui.dlog.children.length > 7) this.ui.dlog.lastChild.remove();
+  }
+  vehicleScore(v) { return Math.round(v.stats.damage + v.stats.kills * 400 + v.stats.blocked * 0.3); }
+  scoreboardHtml() {
+    const all = this.vehicles.filter((v) => v.stats);
+    const mvp = all.reduce((a, b) => (this.vehicleScore(b) > this.vehicleScore(a) ? b : a), all[0]);
+    const table = (team) => {
+      const rows = all.filter((v) => v.team === team).sort((a, b) => this.vehicleScore(b) - this.vehicleScore(a));
+      const tot = rows.reduce((a, v) => ({ dmg: a.dmg + v.stats.damage, kills: a.kills + v.stats.kills }), { dmg: 0, kills: 0 });
+      return `<table class="g-sb ${team === 0 ? 'ally' : 'foe'}"><caption>${team === 0 ? 'Your team' : 'Enemy team'} <span>${Math.round(tot.dmg).toLocaleString('en-US')} dmg · ${tot.kills} kills</span></caption>
+        <thead><tr><th>Commander</th><th>Tank</th><th>Damage</th><th>Blocked</th><th>Kills</th><th>Hits</th><th>Score</th></tr></thead><tbody>
+        ${rows.map((v) => `<tr class="${v.alive ? '' : 'dead'} ${v === this.player ? 'me' : ''}">
+          <td>${v === mvp ? '<span class="g-mvp">MVP</span> ' : ''}${v.name.split(' · ')[0]}</td><td>${v.spec.name}</td>
+          <td>${Math.round(v.stats.damage).toLocaleString('en-US')}</td><td>${Math.round(v.stats.blocked).toLocaleString('en-US')}</td>
+          <td>${v.stats.kills}</td><td>${v.stats.hits}/${v.stats.shots}</td><td><b>${this.vehicleScore(v).toLocaleString('en-US')}</b></td></tr>`).join('')}
+        </tbody></table>`;
+    };
+    return `<div class="g-sbwrap">${table(0)}${table(1)}</div>`;
+  }
+  showBoard(on) {
+    const b = this.ui.board;
+    if (on) { b.innerHTML = `<div class="g-panel">${this.scoreboardHtml()}</div>`; b.hidden = false; } else b.hidden = true;
+  }
+
   msg(text, kind) {
     const el = document.createElement('div');
     el.className = `g-msg ${kind}`;
@@ -599,8 +684,9 @@ class Game {
       if (acts.includes('sniper')) this.setSniper(!this.sniper);
       if (acts.includes('mute')) this.audio.setMuted(!this.audio.muted);
       if (acts.includes('pause')) this.pause();
+      if (acts.includes('board')) this.showBoard(true);
     }, true);
-    on(window, 'keyup', (e) => { this.controls.release(e); });
+    on(window, 'keyup', (e) => { this.controls.release(e); if (this.controls.actionsFor(e).includes('board')) this.showBoard(false); });
     on(window, 'blur', () => this.controls.clear());
     on(document, 'pointerlockchange', () => {
       if (!document.pointerLockElement && this.state === 'playing' && !this.touch) this.pause();
@@ -681,6 +767,7 @@ class Game {
     const shot = v.fire();
     if (!shot) return false;
     v.shotsFired = (v.shotsFired || 0) + 1;
+    v.stats.shots++;
     const shell = { pos: shot.origin.clone(), vel: shot.vel, ammoType: shot.ammoType, ammo: shot.ammo, owner: v, pen: shot.ammo.pen, age: 0, ignore: new Set(), ricochets: 0 };
     this.shells.push(shell);
     this.fx.tracer(shell);
@@ -746,7 +833,12 @@ class Game {
     const eff = t / Math.max(cos, 0.08);
     const p = h.point;
     if (!v.alive) { this.fx.sparks(p, 12, n); this.audio.armorHit(false, dist); return false; }
-    const report = (txt, kind) => { if (mine) this.msg(txt, kind); else if (v === this.player) this.msg(txt, kind === 'pen' ? 'hurt' : 'saved'); };
+    const report = (txt, kind, dmg = 0) => {
+      if (mine) { this.msg(txt, kind); this.dlog('out', kind, v, txt, dmg); }
+      else if (v === this.player) { this.msg(txt, kind === 'pen' ? 'hurt' : 'saved'); this.dlog('in', kind, s.owner, txt, dmg); }
+      if (s.owner.team !== v.team && !s.hitCounted) { s.owner.stats.hits++; s.hitCounted = true; }
+      if (kind !== 'pen' && s.owner.team !== v.team) v.stats.blocked += s.ammo.dmg;
+    };
 
     if (s.ammoType === 'AP') {
       if (proxy.userData.spaced) {
@@ -775,7 +867,7 @@ class Game {
         this.fx.sparks(p, 26, n);
         this.fx.glow.emit({ x: p.x, y: p.y, z: p.z, life: 0.25, s0: 3, s1: 1, c0: [1, 0.6, 0.2], a0: 1, a1: 0 });
         this.audio.armorHit(true, dist);
-        report(`PENETRATION −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen');
+        report(`PENETRATION −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
         this.applyDamage(v, dmg, s.owner, p);
       } else {
         this.fx.sparks(p, 18, n);
@@ -789,7 +881,7 @@ class Game {
     const effHE = proxy.userData.spaced ? eff + v.spec.armor.side : eff;
     const pens = !proxy.userData.spaced && s.pen * (0.85 + Math.random() * 0.3) >= eff;
     const dmg = pens ? s.ammo.dmg * (0.85 + Math.random() * 0.3) : Math.max(0, s.ammo.dmg * 0.5 - effHE * 1.1);
-    report(pens ? `HE PENETRATION −${Math.round(dmg)}` : dmg > 0 ? `HE HIT −${Math.round(dmg)} · ${ZONE_NAMES[zone]}` : 'HE BLOCKED BY ARMOUR', pens || dmg > 0 ? 'pen' : 'nopen');
+    report(pens ? `HE PENETRATION −${Math.round(dmg)}` : dmg > 0 ? `HE HIT −${Math.round(dmg)} · ${ZONE_NAMES[zone]}` : 'HE BLOCKED BY ARMOUR', pens || dmg > 0 ? 'pen' : 'nopen', dmg);
     if (dmg > 0) this.applyDamage(v, dmg, s.owner, p);
     else if (mine) this.stats.hits++;
     this.explode(p, s, v);
@@ -810,14 +902,17 @@ class Game {
       const armorRef = (v.spec.armor.roof + v.spec.armor.side) / 2;
       const dmg = s.ammo.dmg * 0.5 * (1 - d / R) - armorRef * 0.5;
       if (dmg <= 0) continue;
-      if (s.owner === this.player) this.msg(`SPLASH −${Math.round(dmg)}`, 'pen');
-      else if (v === this.player) this.msg(`BLAST DAMAGE −${Math.round(dmg)}`, 'hurt');
+      if (s.owner === this.player) { this.msg(`SPLASH −${Math.round(dmg)}`, 'pen'); this.dlog('out', 'pen', v, `HE SPLASH −${Math.round(dmg)}`, dmg); }
+      else if (v === this.player) { this.msg(`BLAST DAMAGE −${Math.round(dmg)}`, 'hurt'); this.dlog('in', 'pen', s.owner, `HE BLAST −${Math.round(dmg)}`, dmg); }
       this.applyDamage(v, dmg, s.owner, p);
     }
   }
 
   applyDamage(v, dmg, attacker, point) {
+    dmg = Math.min(dmg, v.hp); // only count damage that actually lands
     const killed = v.damage(dmg);
+    if (attacker && attacker.team !== v.team) { attacker.stats.damage += dmg; if (killed) attacker.stats.kills++; }
+    v.stats.received += dmg;
     // hitting a capturing tank knocks its team's capture back
     if (this.state === 'playing' && Math.hypot(v.pos.x - CAP.x, v.pos.z - CAP.y) < CAP_R && this.cap.progress[v.team] > 0) {
       this.cap.progress[v.team] = Math.max(0, this.cap.progress[v.team] - Math.min(35, dmg / 12));
@@ -847,11 +942,13 @@ class Game {
     if (attacker === this.player && v !== this.player && v.team !== 0) {
       this.stats.kills++;
       this.msg(`${v.name.toUpperCase()} DESTROYED`, 'kill');
+      this.dlog('out', 'kill', v, 'DESTROYED', 0);
     } else if (this.state === 'playing' && v !== this.player) {
       this.msg(`${v.team === 0 ? 'ALLY' : 'ENEMY'} ${v.name.split(' · ')[0].toUpperCase()} DESTROYED`, v.team === 0 ? 'hurt' : 'saved');
     }
     if (v === this.player && this.state === 'playing') {
       this.msg('YOUR VEHICLE WAS DESTROYED — WATCHING ALLIES', 'hurt');
+      this.dlog('in', 'kill', attacker, 'DESTROYED YOU', 0);
       this.setSniper(false);
     }
     if (this.state === 'playing') this.checkOutcome();

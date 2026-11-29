@@ -19,7 +19,7 @@ export const SPECS = {
     armor: { ufp: 40, lfp: 30, belly: 15, roof: 15, rear: 20, side: 25, track: 15, tfront: 50, tside: 30, trear: 20, troof: 15, mantlet: 60 },
     maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, yaw: 1.25, turretSpeed: 1.3, elevSpeed: 0.6, elev: [-0.16, 0.36],
     reload: 3.2, aimTime: 1.4, disp: 0.42,
-    ammo: { AP: { dmg: 160, pen: 150, speed: 300 } },
+    ammo: { AP: { dmg: 160, pen: 150, speed: 300 }, HE: { dmg: 230, pen: 40, speed: 220, splash: 5 } },
   },
   medium: {
     name: 'Warden medium', team: 1, paint: 'enemy', hp: 1150,
@@ -27,7 +27,7 @@ export const SPECS = {
     armor: { ufp: 100, lfp: 60, belly: 20, roof: 22, rear: 35, side: 50, track: 20, tfront: 170, tside: 85, trear: 45, troof: 25, mantlet: 170 },
     maxF: 15, maxR: 7, accel: 4.2, turn: 3.6, yaw: 0.9, turretSpeed: 0.85, elevSpeed: 0.45, elev: [-0.12, 0.33],
     reload: 5, aimTime: 2, disp: 0.36,
-    ammo: { AP: { dmg: 250, pen: 200, speed: 300 } },
+    ammo: { AP: { dmg: 250, pen: 200, speed: 300 }, HE: { dmg: 340, pen: 50, speed: 220, splash: 6.5 } },
   },
   heavy: {
     name: 'Bastion heavy', team: 1, paint: 'enemy', hp: 1700,
@@ -35,7 +35,7 @@ export const SPECS = {
     armor: { ufp: 160, lfp: 90, belly: 25, roof: 30, rear: 60, side: 90, track: 30, tfront: 250, tside: 150, trear: 80, troof: 40, mantlet: 260 },
     maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, yaw: 0.62, turretSpeed: 0.6, elevSpeed: 0.35, elev: [-0.1, 0.3],
     reload: 7, aimTime: 2.4, disp: 0.38,
-    ammo: { AP: { dmg: 360, pen: 245, speed: 290 } },
+    ammo: { AP: { dmg: 360, pen: 245, speed: 290 }, HE: { dmg: 480, pen: 65, speed: 210, splash: 8 } },
   },
 };
 
@@ -384,6 +384,7 @@ export class Vehicle {
     this.pitch = 0; this.roll = 0; this.pitchV = 0; this.rollV = 0; this.prevSpeed = 0;
     this.turretYaw = 0; this.gunPitch = 0; this.turretRate = 0;
     this.hp = this.spec.hp;
+    this.stats = { damage: 0, kills: 0, blocked: 0, hits: 0, shots: 0, received: 0 };
     this.alive = true;
     this.reloadLeft = 0;
     this.dispersion = this.spec.disp * 2;
@@ -528,7 +529,9 @@ export class Vehicle {
     this.body.getWorldQuaternion(tmpQ);
     dir.applyQuaternion(tmpQ.invert());
     const yaw = Math.atan2(-dir.z, dir.x);
-    const pitch = Math.max(s.elev[0], Math.min(s.elev[1], Math.atan2(dir.y, Math.hypot(dir.x, dir.z))));
+    const rawPitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z));
+    const pitch = Math.max(s.elev[0], Math.min(s.elev[1], rawPitch));
+    this.elevNeed = rawPitch < s.elev[0] - 0.005 ? -1 : rawPitch > s.elev[1] + 0.005 ? 1 : 0; // -1: needs more depression
     const dYaw = Math.atan2(Math.sin(yaw - this.turretYaw), Math.cos(yaw - this.turretYaw));
     const stepY = s.turretSpeed * dt;
     const prev = this.turretYaw;

@@ -13,10 +13,11 @@ export const ACTIONS = [
   ['sniper', 'Sniper view'],
   ['mute', 'Mute sound'],
   ['pause', 'Pause'],
+  ['board', 'Scoreboard (hold)'],
 ];
 const DEFAULTS = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'],
+  ap: ['Digit1', 'Numpad1'], he: ['Digit2', 'Numpad2'], sniper: ['ShiftLeft', 'ShiftRight'], mute: ['KeyM'], pause: ['KeyP', 'Escape'], board: ['Tab'],
 };
 // Labels for physical positions that differ from QWERTY
 const PRESETS = {
