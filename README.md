@@ -5,6 +5,12 @@ tilting glass cards and animated charts. It works on phones (installable as a ho
 It is a static site with no build step or server: the browser talks to the Wargaming API directly.
 
 ## Features
+- **Operation Ironvale (mini game)** on the home page, launched with a Play button:
+  - **Controls:** WASD drives (each track has its own speed, so you can spin on the spot), the mouse aims a fully rotating turret with real gun elevation/depression limits, click fires, 1 and 2 switch between AP and HE, Shift or the scroll wheel toggles sniper zoom, Esc pauses. Phones get a joystick, drag-to-aim, and FIRE/SCOPE buttons.
+  - **Armour:** every tank is built from armour plates. Upper and lower front plates, sides, rear, roof, the turret faces and the gun mantlet each have their own thickness, and the tracks act as spaced armour. Penetration uses the impact angle (effective thickness, ricochets above 70°). HE barely penetrates but its blast damages tanks behind cover.
+  - **Driving physics:** acceleration, braking and slopes; mud and water slow you; you slide on steep side-slopes; the suspension pitches and rolls. Wheels and tracks visibly turn, you leave track marks, and you can knock trees down.
+  - **Map:** generated terrain with hills, a fordable river, forests, rocks and ruined walls. Enemies are light, medium and heavy tanks with their own behaviour, coming in growing waves.
+  - **Feedback:** the aiming circle widens while you move and tightens as you hold still, and the reticle colour predicts penetration. There's a minimap, enemy health bars, hit messages, muzzle flash, smoke, tracers, sparks, explosions, burning wrecks with turrets thrown off, and synthesized sound.
 - **Commander search**: EU / NA / ASIA, live autocomplete, keyboard navigation and recent players.
 - **3D main battle tank**: a modern MBT built in Three.js with camouflage, shadows and reflections. The turret follows your aim; click or tap to fire (recoil, muzzle flash, smoke, tracer, camera shake and a synthesized cannon sound), drag to rotate.
 - **Armory**: every vehicle from tier I to XI with search and filters by tier, class, nation and premium. Each tank has a page with a percentile radar against its tier, an armour diagram, ammunition, a stat-by-stat comparison with its tier and class, community benchmarks, research line and similar vehicles.
@@ -54,7 +60,9 @@ site/
   js/charts.js    SVG gauges, radar, area, isometric bars, 3D donut
   js/fx.js        animated background, tilt, reveal / count-up
   js/armory.js    tankopedia list and vehicle pages
-  js/tank3d.js    Three.js battle tank with firing effects
+  js/tank3d.js    Three.js battle tank with firing effects (loading screens)
+  js/game/        mini game: world.js (terrain, props), vehicle.js (models, armour, track physics),
+                  fx.js (particles, decals), audio.js (synth sounds), game.js (flow, input, AI, combat, HUD)
   vendor/         three.js r160 (MIT) and its post-processing addons
 ```
 

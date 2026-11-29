@@ -1,0 +1,475 @@
+import * as THREE from 'three';
+import { MAP } from './world.js';
+
+// ---------------------------------------------------------------- vehicle catalogue (original designs)
+// armour in mm; slopes come from the actual plate geometry, so effective thickness depends on impact angle.
+export const SPECS = {
+  player: {
+    name: 'Strider MBT', team: 0, paint: 'nato', hp: 1900,
+    dims: { L: 7.4, W: 3.7, H: 1.55, trackW: 0.62, wheelR: 0.34, wheels: 7, ufp: 12, tl: 3.9, tw: 2.9, th: 0.72, tx: 0.15, turret: 'wedge', gunLen: 5.6, gunR: 0.1 },
+    armor: { ufp: 130, lfp: 70, belly: 20, roof: 30, rear: 45, side: 75, track: 25, tfront: 270, tside: 110, trear: 55, troof: 35, mantlet: 230 },
+    maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-0.175, 0.36],
+    reload: 4.2, aimTime: 1.7, disp: 0.3,
+    ammo: { AP: { dmg: 360, pen: 270, speed: 330 }, HE: { dmg: 480, pen: 60, speed: 230, splash: 8 } },
+  },
+  light: {
+    name: 'Lynx scout', team: 1, paint: 'enemy', hp: 780,
+    dims: { L: 5.4, W: 2.9, H: 1.3, trackW: 0.5, wheelR: 0.3, wheels: 5, ufp: 34, tl: 2.3, tw: 2.0, th: 0.62, tx: -0.2, turret: 'box', gunLen: 3.5, gunR: 0.065 },
+    armor: { ufp: 40, lfp: 30, belly: 15, roof: 15, rear: 20, side: 25, track: 15, tfront: 50, tside: 30, trear: 20, troof: 15, mantlet: 60 },
+    maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, turretSpeed: 1.3, elevSpeed: 0.6, elev: [-0.16, 0.36],
+    reload: 3.2, aimTime: 1.4, disp: 0.42,
+    ammo: { AP: { dmg: 160, pen: 150, speed: 300 } },
+  },
+  medium: {
+    name: 'Warden medium', team: 1, paint: 'enemy', hp: 1150,
+    dims: { L: 6.4, W: 3.25, H: 1.55, trackW: 0.56, wheelR: 0.38, wheels: 5, ufp: 27, tl: 2.9, tw: 2.4, th: 0.8, tx: 0, turret: 'box', gunLen: 4.4, gunR: 0.085 },
+    armor: { ufp: 100, lfp: 60, belly: 20, roof: 22, rear: 35, side: 50, track: 20, tfront: 170, tside: 85, trear: 45, troof: 25, mantlet: 170 },
+    maxF: 15, maxR: 7, accel: 4.2, turn: 3.6, turretSpeed: 0.85, elevSpeed: 0.45, elev: [-0.12, 0.33],
+    reload: 5, aimTime: 2, disp: 0.36,
+    ammo: { AP: { dmg: 250, pen: 200, speed: 300 } },
+  },
+  heavy: {
+    name: 'Bastion heavy', team: 1, paint: 'enemy', hp: 1700,
+    dims: { L: 7.3, W: 3.65, H: 1.85, trackW: 0.66, wheelR: 0.4, wheels: 6, ufp: 34, tl: 3.3, tw: 2.9, th: 1.0, tx: -0.1, turret: 'round', gunLen: 5.2, gunR: 0.12 },
+    armor: { ufp: 160, lfp: 90, belly: 25, roof: 30, rear: 60, side: 90, track: 30, tfront: 250, tside: 150, trear: 80, troof: 40, mantlet: 260 },
+    maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, turretSpeed: 0.6, elevSpeed: 0.35, elev: [-0.1, 0.3],
+    reload: 7, aimTime: 2.4, disp: 0.38,
+    ammo: { AP: { dmg: 360, pen: 245, speed: 290 } },
+  },
+};
+
+const TURRETS = {
+  wedge: [[-0.62, -0.42], [0.18, -0.52], [0.62, -0.12], [0.5, 0], [0.62, 0.12], [0.18, 0.52], [-0.62, 0.42]],
+  box: [[-0.5, -0.42], [0.32, -0.45], [0.5, -0.22], [0.5, 0.22], [0.32, 0.45], [-0.5, 0.42]],
+  round: [[-0.5, -0.33], [-0.15, -0.5], [0.3, -0.45], [0.5, -0.17], [0.5, 0.17], [0.3, 0.45], [-0.15, 0.5], [-0.5, 0.33]],
+};
+
+// ---------------------------------------------------------------- textures and materials
+function camo(colors, seed) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  let s = seed;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = colors[0];
+  g.fillRect(0, 0, 256, 256);
+  for (const col of colors.slice(1)) {
+    g.fillStyle = col;
+    for (let i = 0; i < 9; i++) {
+      const x = r() * 256, y = r() * 256, rad = 14 + r() * 30;
+      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+        g.beginPath();
+        for (let k = 0; k < 9; k++) { const a = (k / 9) * 6.283, rr = rad * (0.55 + r() * 0.6); g[k ? 'lineTo' : 'moveTo'](x + ox + Math.cos(a) * rr * 1.5, y + oy + Math.sin(a) * rr); }
+        g.fill();
+      }
+    }
+  }
+  for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.08})`; g.fillRect(r() * 256, r() * 256, 2, 2); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+let MATS = null;
+function materials() {
+  if (MATS) return MATS;
+  const track = document.createElement('canvas');
+  track.width = 64; track.height = 16;
+  const g = track.getContext('2d');
+  g.fillStyle = '#1b1b19'; g.fillRect(0, 0, 64, 16);
+  for (let i = 0; i < 4; i++) { g.fillStyle = '#3d3c37'; g.fillRect(i * 16 + 2, 0, 7, 16); }
+  const trackTex = new THREE.CanvasTexture(track);
+  trackTex.wrapS = trackTex.wrapT = THREE.RepeatWrapping;
+  trackTex.repeat.set(1 / 1.2, 1);
+  MATS = {
+    nato: new THREE.MeshStandardMaterial({ map: camo(['#4a5636', '#5b4a32', '#20241a'], 11), roughness: 0.8, metalness: 0.2 }),
+    enemy: new THREE.MeshStandardMaterial({ map: camo(['#6b675c', '#4b4840', '#857c66'], 29), roughness: 0.8, metalness: 0.2 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x1d1f1a, roughness: 0.9, metalness: 0.25 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x46493f, roughness: 0.5, metalness: 0.75 }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x131313, roughness: 1 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x06141a, emissive: 0x1f9fbf, emissiveIntensity: 0.8 }),
+    mark: new THREE.MeshStandardMaterial({ color: 0x8a1c14, emissive: 0x3a0804, roughness: 0.7 }),
+    wreck: new THREE.MeshStandardMaterial({ color: 0x1a1714, roughness: 1, metalness: 0.1 }),
+    proxy: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, visible: false }),
+    trackTex,
+  };
+  return MATS;
+}
+
+function boxUV(geo, scale = 0.3) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    const [u, v] = ax >= ay && ax >= az ? [p.getZ(i), p.getY(i)] : ay >= az ? [p.getX(i), p.getZ(i)] : [p.getX(i), p.getY(i)];
+    uv[i * 2] = u * scale; uv[i * 2 + 1] = v * scale;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+const cylX = (r1, r2, len, seg = 16) => new THREE.CylinderGeometry(r1, r2, len, seg).rotateZ(-Math.PI / 2);
+const cylZ = (r, len, seg = 18) => new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2);
+
+// ---------------------------------------------------------------- model with armour proxies
+function buildModel(spec) {
+  const M = materials(), d = spec.dims, A = spec.armor;
+  const paint = M[spec.paint];
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const proxies = [], visuals = [];
+  const add = (geo, mat, parent, pos, uv = mat === paint) => {
+    const m = new THREE.Mesh(uv ? boxUV(geo) : geo, mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    if (pos) m.position.set(...pos);
+    parent.add(m);
+    visuals.push(m);
+    return m;
+  };
+  const proxy = (geo, zone, parent, spaced = false) => {
+    const m = new THREE.Mesh(geo, M.proxy);
+    m.userData = { zone, armor: A[zone], spaced };
+    parent.add(m);
+    proxies.push(m);
+    return m;
+  };
+  const quad = (a, b, c, e) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...e], 3));
+    g.computeVertexNormals();
+    return g;
+  };
+
+  // Hull side profile (x forward, y up)
+  const L = d.L, H = d.H, hz = d.W * 0.47;
+  const noseY = 0.42 + (H - 0.42) * 0.38;
+  const run = Math.min(L * 0.45, (H - noseY) / Math.tan((d.ufp * Math.PI) / 180));
+  const P = [[-L / 2 + 0.25, 0.42], [L / 2 - 0.55, 0.42], [L / 2, noseY], [L / 2 - run, H], [-L / 2 + 0.12, H], [-L / 2, H - 0.32]];
+  const zones = ['belly', 'lfp', 'ufp', 'roof', 'rear', 'rear'];
+  const shape = new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y)));
+  const hull = new THREE.ExtrudeGeometry(shape, { depth: hz * 2, bevelEnabled: false });
+  hull.translate(0, 0, -hz);
+  add(hull, paint, body);
+  P.forEach((a, i) => {
+    const b = P[(i + 1) % P.length];
+    proxy(quad([a[0], a[1], -hz], [b[0], b[1], -hz], [b[0], b[1], hz], [a[0], a[1], hz]), zones[i], body);
+  });
+  for (const s of [-1, 1]) { const g = new THREE.ShapeGeometry(shape); g.translate(0, 0, s * hz); proxy(g, 'side', body); }
+  // deck details
+  for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(0.1, 0.04, hz * 1.1), M.dark, body, [-L / 2 + 0.45 + i * 0.2, H + 0.02, 0]);
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.12, 0.12, 0.2), M.glass, body, [L / 2 - run * 0.15, noseY + (H - noseY) * 0.15 + 0.08, s * hz * 0.82]);
+
+  // Running gear: stadium track loops, wheels, sprocket, idler
+  const tw = d.trackW, R = d.wheelR + 0.1;
+  const tx0 = -L / 2 + R + 0.05, tx1 = L / 2 - R - 0.25;
+  const tracks = [], wheels = [[], []];
+  [-1, 1].forEach((s, side) => {
+    const outer = new THREE.Shape();
+    outer.moveTo(tx0, 0); outer.lineTo(tx1, 0);
+    outer.absarc(tx1, R, R, -Math.PI / 2, Math.PI / 2, false);
+    outer.lineTo(tx0, 2 * R);
+    outer.absarc(tx0, R, R, Math.PI / 2, Math.PI * 1.5, false);
+    const hole = new THREE.Path();
+    hole.moveTo(tx0, 0.08);
+    hole.absarc(tx0, R, R - 0.08, Math.PI * 1.5, Math.PI / 2, true);
+    hole.lineTo(tx1, 2 * R - 0.08);
+    hole.absarc(tx1, R, R - 0.08, Math.PI / 2, -Math.PI / 2, true);
+    outer.holes.push(hole);
+    const tg = new THREE.ExtrudeGeometry(outer, { depth: tw, bevelEnabled: false, curveSegments: 10 });
+    const zc = s * (d.W / 2 - tw / 2);
+    tg.translate(0, 0, zc - tw / 2);
+    const tm = new THREE.MeshStandardMaterial({ map: M.trackTex.clone(), roughness: 0.95, metalness: 0.3 });
+    tm.map.needsUpdate = true;
+    tracks.push(tm);
+    add(tg, tm, body, null, false);
+    const n = d.wheels, span = tx1 - tx0;
+    for (let i = 0; i < n; i++) {
+      const w = add(cylZ(d.wheelR, tw * 0.8), M.rubber, body, [tx0 + (span * (i + 0.5)) / n, d.wheelR + 0.04, zc], false);
+      add(cylZ(d.wheelR * 0.55, tw * 0.84, 8), paint, w, null);
+      wheels[side].push(w);
+    }
+    wheels[side].push(add(cylZ(R - 0.02, tw * 0.8, 10), M.steel, body, [tx0, R, zc], false));
+    wheels[side].push(add(cylZ(R - 0.05, tw * 0.8, 14), M.steel, body, [tx1, R, zc], false));
+    // skirts and spaced-armour proxy covering the running gear
+    add(new THREE.BoxGeometry(L * 0.86, 0.34, 0.05), paint, body, [0.1, 2 * R - 0.06, s * (d.W / 2 + 0.02)]);
+    proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', body, true).position.set((tx0 + tx1) / 2, R, zc);
+  });
+
+  // Turret
+  const turret = new THREE.Group();
+  turret.position.set(d.tx, H, 0);
+  body.add(turret);
+  const poly = TURRETS[d.turret].map(([x, z]) => [x * d.tl, z * d.tw]);
+  const tShape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 1 });
+  tGeo.rotateX(-Math.PI / 2);
+  add(tGeo, paint, turret);
+  const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    let nx = b[1] - a[1], nz = -(b[0] - a[0]);
+    const mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2;
+    if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
+    const len = Math.hypot(nx, nz);
+    const zone = nx / len > 0.6 ? 'tfront' : nx / len < -0.6 ? 'trear' : 'tside';
+    proxy(quad([a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], d.th, b[1]], [a[0], d.th, a[1]]), zone, turret);
+  });
+  const roof = new THREE.ShapeGeometry(tShape).rotateX(-Math.PI / 2);
+  roof.translate(0, d.th, 0);
+  proxy(roof, 'troof', turret);
+  const front = Math.max(...poly.map((p) => p[0]));
+  add(new THREE.BoxGeometry(0.42, d.th * 0.62, d.tw * 0.26), paint, turret, [front - 0.05, d.th * 0.45, 0]);
+  proxy(new THREE.BoxGeometry(0.46, d.th * 0.66, d.tw * 0.28), 'mantlet', turret).position.set(front - 0.03, d.th * 0.45, 0);
+  const cup = add(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 12), paint, turret, [-d.tl * 0.15, d.th + 0.1, -d.tw * 0.2]);
+  add(new THREE.BoxGeometry(0.1, 0.08, 0.18), M.glass, cup, [0.2, 0.02, 0]);
+  add(new THREE.BoxGeometry(0.36, 0.22, 0.3), paint, turret, [d.tl * 0.2, d.th + 0.08, d.tw * 0.28]);
+  if (spec.team === 1) add(new THREE.BoxGeometry(d.tl * 0.5, 0.06, 0.03), M.mark, turret, [-d.tl * 0.1, d.th * 0.6, d.tw * 0.5 + 0.02]);
+  if (spec.team === 1) add(new THREE.BoxGeometry(d.tl * 0.5, 0.06, 0.03), M.mark, turret, [-d.tl * 0.1, d.th * 0.6, -d.tw * 0.5 - 0.02]);
+  const ant = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-d.tl * 0.45, d.th, d.tw * 0.3), new THREE.Vector3(-d.tl * 0.5, d.th + 1.8, d.tw * 0.3)]), new THREE.LineBasicMaterial({ color: 0x222222 }));
+  turret.add(ant);
+
+  // Gun: elevation pivot -> recoiling barrel
+  const gun = new THREE.Group();
+  gun.position.set(front + 0.1, d.th * 0.45, 0);
+  turret.add(gun);
+  const barrel = new THREE.Group();
+  gun.add(barrel);
+  const gl = d.gunLen, gr = d.gunR;
+  add(cylX(gr * 1.2, gr * 1.3, gl * 0.32), paint, barrel, [gl * 0.16, 0, 0], false);
+  add(cylX(gr * 1.6, gr * 1.6, gl * 0.1, 18), paint, barrel, [gl * 0.38, 0, 0], false);
+  add(cylX(gr, gr * 1.1, gl * 0.58), paint, barrel, [gl * 0.72, 0, 0], false);
+  add(cylX(gr * 1.15, gr * 1.15, gl * 0.05), M.steel, barrel, [gl * 0.995, 0, 0], false);
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(gl + 0.05, 0, 0);
+  barrel.add(muzzle);
+
+  return { root, body, turret, gun, barrel, muzzle, proxies, visuals, tracks, wheels, paint };
+}
+
+// ---------------------------------------------------------------- vehicle simulation
+const G = 9.81;
+const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9] }; // [speed factor, traction]
+const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
+
+export class Vehicle {
+  constructor(game, specKey, { x, z, heading = 0 }) {
+    this.game = game;
+    this.world = game.world;
+    this.key = specKey;
+    this.spec = SPECS[specKey];
+    this.team = this.spec.team;
+    const m = buildModel(this.spec);
+    Object.assign(this, m);
+    this.proxies.forEach((p) => (p.userData.vehicle = this));
+    game.scene.add(this.root);
+    this.pos = new THREE.Vector3(x, this.world.heightAt(x, z), z);
+    this.heading = heading;
+    this.vL = 0; this.vR = 0; this.vSide = 0; this.speed = 0; this.yawRate = 0;
+    this.pitch = 0; this.roll = 0; this.pitchV = 0; this.rollV = 0; this.prevSpeed = 0;
+    this.turretYaw = 0; this.gunPitch = 0; this.turretRate = 0;
+    this.hp = this.spec.hp;
+    this.alive = true;
+    this.reloadLeft = 0;
+    this.dispersion = this.spec.disp * 2;
+    this.ammo = 'AP';
+    this.input = { throttle: 0, steer: 0, aim: null };
+    this.radius = this.spec.dims.L * 0.46;
+    this.recoil = 9;
+    this.trackPhase = [0, 0];
+    this.markDist = [0, 0];
+    this.update(0.001);
+  }
+
+  get center() { return tmpV.set(this.pos.x, this.pos.y + this.spec.dims.H * 0.75, this.pos.z).clone(); }
+  forward(out = new THREE.Vector3()) { return out.set(Math.cos(this.heading), 0, -Math.sin(this.heading)); }
+  right(out = new THREE.Vector3()) { return out.set(Math.sin(this.heading), 0, Math.cos(this.heading)); }
+
+  update(dt) {
+    const s = this.spec, w = this.world, d = s.dims;
+    const fwd = this.forward(), rgt = this.right();
+    const gt = GROUND[w.groundAt(this.pos.x, this.pos.z)] || GROUND[0];
+    let { throttle: th, steer } = this.alive ? this.input : { throttle: 0, steer: 0 };
+
+    // --- tracks: each side chases its own target speed (differential steering, neutral turn when stationary)
+    const base = th > 0 ? th * s.maxF * gt[0] : th * s.maxR * gt[0];
+    const turn = s.turn * gt[1];
+    let tL, tR;
+    if (Math.abs(th) < 0.05) { tL = steer * turn; tR = -steer * turn; }
+    else { tL = base + steer * turn * 0.75; tR = base - steer * turn * 0.75; }
+    const hf = w.heightAt(this.pos.x + fwd.x * d.L * 0.45, this.pos.z + fwd.z * d.L * 0.45);
+    const hb = w.heightAt(this.pos.x - fwd.x * d.L * 0.45, this.pos.z - fwd.z * d.L * 0.45);
+    const hl = w.heightAt(this.pos.x - rgt.x * d.W * 0.45, this.pos.z - rgt.z * d.W * 0.45);
+    const hr = w.heightAt(this.pos.x + rgt.x * d.W * 0.45, this.pos.z + rgt.z * d.W * 0.45);
+    const slopeSin = (hf - hb) / (d.L * 0.9), sideSin = (hl - hr) / (d.W * 0.9);
+    const acc = s.accel * gt[1], brake = 9 * gt[1];
+    const step = (v, t) => {
+      const diff = t - v;
+      const accelerating = Math.sign(diff) === Math.sign(v) || Math.abs(v) < 0.3;
+      const k = (accelerating ? acc : brake) * dt;
+      return v + Math.max(-k, Math.min(k, diff));
+    };
+    this.vL = step(this.vL, tL);
+    this.vR = step(this.vR, tR);
+    // gravity along the slope (tracks resist some of it)
+    const gAlong = -G * slopeSin * 0.55;
+    if (Math.abs(gAlong) > 0.6 || Math.abs(this.vL + this.vR) > 0.2) { this.vL += gAlong * dt; this.vR += gAlong * dt; }
+    this.speed = (this.vL + this.vR) / 2;
+    this.yawRate = (this.vL - this.vR) / (d.W * 0.85);
+    this.heading -= this.yawRate * dt;
+    // side slip on steep cross-slopes
+    if (Math.abs(sideSin) > 0.42) this.vSide += G * sideSin * 0.45 * dt;
+    this.vSide *= Math.exp(-3.5 * dt);
+
+    const nx = this.pos.x + fwd.x * this.speed * dt + rgt.x * this.vSide * dt;
+    const nz = this.pos.z + fwd.z * this.speed * dt + rgt.z * this.vSide * dt;
+    this.pos.x = nx; this.pos.z = nz;
+    this.collide(dt);
+    const lim = MAP / 2 - 12;
+    this.pos.x = Math.max(-lim, Math.min(lim, this.pos.x));
+    this.pos.z = Math.max(-lim, Math.min(lim, this.pos.z));
+
+    // --- suspension: settle on the terrain, squat on acceleration, dive on braking
+    const ground = (hf + hb + hl + hr) / 4;
+    this.pos.y += (ground - this.pos.y) * Math.min(1, dt * 12);
+    const a = dt > 0 ? (this.speed - this.prevSpeed) / dt : 0;
+    this.prevSpeed = this.speed;
+    const pT = Math.atan2(hf - hb, d.L * 0.9) + Math.max(-0.05, Math.min(0.05, a * 0.006));
+    const rT = Math.atan2(hl - hr, d.W * 0.9) + Math.max(-0.03, Math.min(0.03, this.yawRate * this.speed * 0.004));
+    this.pitchV += ((pT - this.pitch) * 70 - this.pitchV * 10) * dt;
+    this.rollV += ((rT - this.roll) * 80 - this.rollV * 11) * dt;
+    this.pitch += this.pitchV * dt;
+    this.roll += this.rollV * dt;
+    this.root.position.copy(this.pos);
+    this.root.rotation.set(this.roll, this.heading, this.pitch, 'YZX');
+    this.root.updateMatrixWorld(true);
+
+    // --- turret and gun follow the aim point at limited speed
+    if (this.alive && this.input.aim) this.aimAt(this.input.aim, dt);
+    this.turret.rotation.y = this.turretYaw;
+    this.gun.rotation.z = this.gunPitch;
+
+    // --- dispersion: blooms with movement/turret rotation, shrinks while holding still
+    const target = s.disp * (1 + 0.11 * Math.abs(this.speed) + 1.1 * Math.abs(this.turretRate) + 0.6 * Math.abs(this.yawRate));
+    if (target > this.dispersion) this.dispersion += (target - this.dispersion) * Math.min(1, dt * 10);
+    else this.dispersion += (target - this.dispersion) * (1 - Math.exp((-dt * 2.3) / s.aimTime));
+    if (this.reloadLeft > 0) this.reloadLeft = Math.max(0, this.reloadLeft - dt);
+
+    // --- running gear visuals
+    [this.vL, this.vR].forEach((v, i) => {
+      const dist = v * dt;
+      this.tracks[i].map.offset.x -= dist / 1.2;
+      for (const wh of this.wheels[i]) wh.rotation.z -= dist / d.wheelR;
+      this.markDist[i] += Math.abs(dist);
+    });
+    this.recoil += dt;
+    const k = this.recoil < 0.05 ? this.recoil / 0.05 : Math.max(0, 1 - (this.recoil - 0.05) / 0.6) ** 2;
+    this.barrel.position.x = -0.5 * k;
+  }
+
+  collide() {
+    const all = this.game.vehicles;
+    for (const c of this.world.colliders) {
+      const dx = this.pos.x - c.x, dz = this.pos.z - c.z, rr = this.radius + c.r;
+      if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
+      const dd = Math.hypot(dx, dz);
+      if (dd >= rr) continue;
+      if (c.kind === 'tree' && !c.ref.fallen) {
+        if (Math.abs(this.speed) > 2.5 || this.spec.dims.L > 6) {
+          const f = this.forward();
+          this.world.knockTree(c.ref, f.x * Math.sign(this.speed || 1), f.z * Math.sign(this.speed || 1));
+          this.vL *= 0.85; this.vR *= 0.85;
+          this.game.onTreeKnocked?.(c.ref, this);
+          continue;
+        }
+      }
+      if (c.kind === 'tree' && c.ref.fallen) continue;
+      const push = (rr - dd) / Math.max(dd, 1e-3);
+      this.pos.x += dx * push; this.pos.z += dz * push;
+      const impact = Math.abs(this.speed);
+      this.vL *= 0.4; this.vR *= 0.4;
+      if (impact > 4) this.game.onCrash?.(this, impact);
+    }
+    for (const o of all) {
+      if (o === this) continue;
+      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, rr = this.radius + o.radius, dd = Math.hypot(dx, dz);
+      if (dd >= rr || dd < 1e-3) continue;
+      const push = (rr - dd) / dd / (o.alive ? 2 : 1);
+      this.pos.x += dx * push; this.pos.z += dz * push;
+      if (o.alive) { o.pos.x -= dx * push; o.pos.z -= dz * push; }
+      this.vL *= 0.6; this.vR *= 0.6;
+    }
+  }
+
+  /** Ballistic aim: choose the launch angle that lands the shell on the aim point. */
+  aimAt(point, dt) {
+    const s = this.spec;
+    const pivot = this.turret.getWorldPosition(tmpV).clone();
+    pivot.y += s.dims.th * 0.45;
+    const dx = point.x - pivot.x, dz = point.z - pivot.z, dy = point.y - pivot.y;
+    const dist = Math.max(0.1, Math.hypot(dx, dz));
+    const v = s.ammo[this.ammo]?.speed || 300;
+    const disc = v ** 4 - G * (G * dist * dist + 2 * dy * v * v);
+    const ang = disc >= 0 ? Math.atan((v * v - Math.sqrt(disc)) / (G * dist)) : Math.PI / 4;
+    const dir = new THREE.Vector3((dx / dist) * Math.cos(ang), Math.sin(ang), (dz / dist) * Math.cos(ang));
+    // into hull space
+    this.body.getWorldQuaternion(tmpQ);
+    dir.applyQuaternion(tmpQ.invert());
+    const yaw = Math.atan2(-dir.z, dir.x);
+    const pitch = Math.max(s.elev[0], Math.min(s.elev[1], Math.atan2(dir.y, Math.hypot(dir.x, dir.z))));
+    const dYaw = Math.atan2(Math.sin(yaw - this.turretYaw), Math.cos(yaw - this.turretYaw));
+    const stepY = s.turretSpeed * dt;
+    const prev = this.turretYaw;
+    this.turretYaw += Math.max(-stepY, Math.min(stepY, dYaw));
+    this.turretRate = dt > 0 ? (this.turretYaw - prev) / dt : 0;
+    const stepP = s.elevSpeed * dt;
+    this.gunPitch += Math.max(-stepP, Math.min(stepP, pitch - this.gunPitch));
+    this.aimError = Math.abs(dYaw) + Math.abs(pitch - this.gunPitch);
+    this.elevLimited = pitch === s.elev[0] || pitch === s.elev[1];
+  }
+
+  muzzleRay() {
+    this.root.updateMatrixWorld(true);
+    const o = this.muzzle.getWorldPosition(new THREE.Vector3());
+    const d = new THREE.Vector3(1, 0, 0).transformDirection(this.muzzle.matrixWorld).normalize();
+    return { origin: o, dir: d };
+  }
+
+  /** Returns a shell launch (origin + velocity) with dispersion applied, or null while reloading. */
+  fire() {
+    if (!this.alive || this.reloadLeft > 0) return null;
+    const am = this.spec.ammo[this.ammo];
+    const { origin, dir } = this.muzzleRay();
+    const a = Math.atan(this.dispersion / 100) * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
+    const u = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    const v = new THREE.Vector3().crossVectors(u, dir).normalize();
+    dir.addScaledVector(u, Math.tan(a) * Math.cos(t)).addScaledVector(v, Math.tan(a) * Math.sin(t)).normalize();
+    this.reloadLeft = this.spec.reload;
+    this.recoil = 0;
+    this.dispersion *= 1.9;
+    this.pitchV += 0.6 * Math.cos(this.turretYaw);
+    this.rollV -= 0.6 * Math.sin(this.turretYaw);
+    return { origin, dir: dir.clone(), vel: dir.multiplyScalar(am.speed), ammoType: this.ammo, ammo: am, owner: this };
+  }
+
+  damage(amount) {
+    if (!this.alive) return false;
+    this.hp = Math.max(0, this.hp - amount);
+    if (this.hp <= 0) { this.destroy(); return true; }
+    return false;
+  }
+
+  destroy() {
+    this.alive = false;
+    this.input = { throttle: 0, steer: 0, aim: null };
+    const wreck = materials().wreck;
+    for (const m of this.visuals) if (m.material !== materials().glass) m.material = wreck;
+    for (const t of this.tracks) t.color?.set?.(0x222222);
+  }
+
+  dispose() {
+    this.root.parent?.remove(this.root);
+    this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.tracks.forEach((t) => { t.map.dispose(); t.dispose(); });
+  }
+}

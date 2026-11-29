@@ -102,7 +102,12 @@ function renderLanding() {
     </main>
     <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM</footer>`;
 
-  mountTankInto($('#stage'), {});
+  import('./game/game.js').then(({ mountGame }) => {
+    const stage = $('#stage');
+    if (!stage?.isConnected) return;
+    const g = mountGame(stage);
+    disposers.push(() => g.dispose());
+  }).catch((e) => { console.warn('Game unavailable', e); $('#stage')?.classList.add('no-webgl'); });
   const q = $('#q'), results = $('#results'), msg = $('#msg'), sb = $('#sb');
   let hits = [], sel = -1, timer = 0, ctrl = null;
 
