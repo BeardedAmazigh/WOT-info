@@ -1,0 +1,43 @@
+/** Visual and terrain settings for each battlefield. Gameplay rules are identical on every map. */
+export const THEMES = {
+  valley: {
+    key: 'valley', name: 'Ironvale Valley', blurb: 'Green hills, river fords, villages',
+    terrain: { amp: 21, bumps: 3.5, dunes: 0, river: 7, waterAbove: 1.3 },
+    ground: { grass: ['#4b5a2c', '#66763a'], dry: ['#7d7548', '#948a58'], mud: '#4a3d2b', bed: '#3b3626', rock: ['#5f5b53', '#7a756b'], road: '#7d6a4b' },
+    sky: { top: '#4d6276', mid: '#9a8f7a', bot: '#6d6252' }, fog: 0x9a8f7a, fogNear: 220, fogFar: 1100,
+    sun: { color: 0xffe2b8, intensity: 2.6, dir: [-0.55, 0.62, 0.42] }, hemi: { sky: 0xc9d4e0, ground: 0x4a4030, intensity: 0.75 },
+    water: 'water', trees: ['pine', 'leaf'], treeCount: 760, house: 'euro',
+    rock: { tone: [1.04, 1, 0.92], top: '#4f5a2c', topAmount: 0.6, base: 0.42 },
+    grass: { hue: 0.22, sat: 0.45, light: 0.55, count: 16000 }, bush: [0.16, 0.25, 0.1], leaf: [0.2, 0.32, 0.12], pine: [0.13, 0.24, 0.12],
+    paint: { ally: ['#4a5636', '#5b4a32', '#20241a'], enemy: ['#6b675c', '#4b4840', '#857c66'] },
+    walls: { plaster: 0xffffff, roofSnow: false }, sand: 0x8c7d5c,
+    dust: [0.52, 0.45, 0.33], trackMark: [0.17, 0.13, 0.09], clouds: { count: 34, opacity: 0.3, color: 0xffffff }, snowfall: false,
+  },
+  desert: {
+    key: 'desert', name: 'Sandstorm Basin', blurb: 'Dunes, sandstone and an oasis wadi',
+    terrain: { amp: 16, bumps: 2.5, dunes: 7, river: 5, waterAbove: 0.6 },
+    ground: { grass: ['#bd9762', '#cfa974'], dry: ['#a9844f', '#bb945e'], mud: '#9c7a52', bed: '#8a6a48', rock: ['#a0704e', '#bf8d62'], road: '#a88758' },
+    sky: { top: '#5f8fc4', mid: '#e6d0a6', bot: '#c8ac80' }, fog: 0xdcc49a, fogNear: 260, fogFar: 1300,
+    sun: { color: 0xfff1d6, intensity: 2.6, dir: [-0.35, 0.82, 0.3] }, hemi: { sky: 0xdde8f5, ground: 0x8a6a4c, intensity: 0.7 },
+    water: 'water', trees: ['palm', 'acacia'], treeCount: 300, house: 'adobe',
+    rock: { tone: [1.18, 0.9, 0.7], top: '#d9b47e', topAmount: 0.35, base: 0.5 },
+    grass: { hue: 0.11, sat: 0.4, light: 0.55, count: 5000 }, bush: [0.36, 0.33, 0.18], leaf: [0.32, 0.38, 0.16], pine: [0.3, 0.36, 0.15],
+    paint: { ally: ['#b89a6a', '#8a6a44', '#d8c08f'], enemy: ['#6e6a5e', '#4c4a42', '#8c8470'] },
+    walls: { plaster: 0xe8c99a, roofSnow: false }, sand: 0xb39a6c,
+    dust: [0.78, 0.66, 0.48], trackMark: [0.55, 0.42, 0.28], clouds: { count: 10, opacity: 0.18, color: 0xfff8ea }, snowfall: false,
+  },
+  snow: {
+    key: 'snow', name: 'Frostbite Pass', blurb: 'Snowfields, frozen river, pine forests',
+    terrain: { amp: 21, bumps: 3.5, dunes: 0, river: 7, waterAbove: 1.3 },
+    ground: { grass: ['#c4ced8', '#d6dee6'], dry: ['#b3bec8', '#c3ccd4'], mud: '#8a9298', bed: '#8fa6b8', rock: ['#5b6067', '#767c84'], road: '#9c988f' },
+    sky: { top: '#6d8096', mid: '#c3ccd5', bot: '#aeb8c2' }, fog: 0xb4bfca, fogNear: 200, fogFar: 1000,
+    sun: { color: 0xe8f0ff, intensity: 1.7, dir: [-0.45, 0.55, 0.5] }, hemi: { sky: 0xd5dfea, ground: 0x8a939c, intensity: 0.6 },
+    water: 'ice', trees: ['snowpine', 'bare'], treeCount: 820, house: 'alpine',
+    rock: { tone: [0.95, 0.98, 1.04], top: '#e4ebf1', topAmount: 1.0, base: 0.4 },
+    grass: { hue: 0.1, sat: 0.15, light: 0.42, count: 2500 }, bush: [0.7, 0.74, 0.78], leaf: [0.2, 0.26, 0.2], pine: [0.12, 0.2, 0.14],
+    paint: { ally: ['#d9dde0', '#9aa2a6', '#4a5056'], enemy: ['#4a4e52', '#2e3236', '#6a6e70'] },
+    walls: { plaster: 0xf0ece4, roofSnow: true }, sand: 0x9a9a8c,
+    dust: [0.92, 0.94, 0.97], trackMark: [0.55, 0.57, 0.6], clouds: { count: 40, opacity: 0.5, color: 0xdde3ea }, snowfall: true,
+  },
+};
+export const THEME_KEYS = ['valley', 'desert', 'snow'];

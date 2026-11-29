@@ -143,9 +143,18 @@ const cylX = (r1, r2, len, seg = 16) => new THREE.CylinderGeometry(r1, r2, len, 
 const cylZ = (r, len, seg = 18) => new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2);
 
 // ---------------------------------------------------------------- model with armour proxies
-function buildModel(spec, team) {
+const PAINTS = {};
+function paintFor(theme, team) {
+  const key = `${theme?.key || 'valley'}:${team}`;
+  if (PAINTS[key]) return PAINTS[key];
+  const M = materials();
+  if (!theme) return team === 0 ? M.nato : M.enemy;
+  const cols = team === 0 ? theme.paint.ally : theme.paint.enemy;
+  return (PAINTS[key] = new THREE.MeshStandardMaterial({ map: camo(cols, team === 0 ? 11 : 29), roughness: 0.8, metalness: 0.2, vertexColors: true }));
+}
+function buildModel(spec, team, theme) {
   const M = materials(), d = spec.dims, A = spec.armor;
-  const paint = team === 0 ? M.nato : M.enemy;
+  const paint = paintFor(theme, team);
   const markMat = team === 0 ? M.markAlly : M.mark;
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
@@ -305,7 +314,7 @@ function buildModel(spec, team) {
     for (const [x, y, z, w, h, dd] of [[bx, d.th * 0.5, 0, 0.05, 0.05, bw], [bx, d.th * 0.05, 0, 0.05, 0.05, bw], [bx + 0.3, d.th * 0.05, bw / 2, 0.6, 0.05, 0.05], [bx + 0.3, d.th * 0.05, -bw / 2, 0.6, 0.05, 0.05],
       [bx + 0.3, d.th * 0.5, bw / 2, 0.6, 0.05, 0.05], [bx + 0.3, d.th * 0.5, -bw / 2, 0.6, 0.05, 0.05], [bx, d.th * 0.27, bw / 2, 0.05, d.th * 0.45, 0.05], [bx, d.th * 0.27, -bw / 2, 0.05, d.th * 0.45, 0.05]])
       add(new THREE.BoxGeometry(w, h, dd), M.dark, housing, [x, y, z]);
-    add(new THREE.BoxGeometry(0.5, d.th * 0.3, bw * 0.7), M.enemy === paint ? M.dark : M.dark, housing, [bx + 0.3, d.th * 0.2, 0]); // stowed kit
+    add(new THREE.BoxGeometry(0.5, d.th * 0.3, bw * 0.7), M.dark, housing, [bx + 0.3, d.th * 0.2, 0]); // stowed kit
   }
   if (spec.key === 'light' || d.gunR < 0.07) add(new THREE.BoxGeometry(0.42, 0.05, 0.42), paint, housing, [d.tl * 0.05, d.th + 0.22, -d.tw * 0.22]).rotation.x = -0.9;
   const ant = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-d.tl * 0.45, d.th, d.tw * 0.3), new THREE.Vector3(-d.tl * 0.5, d.th + 1.8, d.tw * 0.3)]), new THREE.LineBasicMaterial({ color: 0x222222 }));
@@ -381,6 +390,7 @@ function mergeGroup(group, keep, yOff = 0) {
 const G = 9.81;
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9], 5: [1.08, 1.05] }; // [speed factor, traction]
+const ICE = [0.92, 0.42]; // frozen river: fast but slippery
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
 
 export class Vehicle {
@@ -391,7 +401,7 @@ export class Vehicle {
     this.spec = SPECS[specKey];
     this.team = team ?? this.spec.team;
     this.name = name || this.spec.name;
-    const m = buildModel(this.spec, this.team);
+    const m = buildModel(this.spec, this.team, game.world.theme);
     Object.assign(this, m);
     this.proxies.forEach((p) => (p.userData.vehicle = this));
     game.scene.add(this.root);
@@ -426,7 +436,7 @@ export class Vehicle {
   update(dt) {
     const s = this.spec, w = this.world, d = s.dims;
     const fwd = this.forward(), rgt = this.right();
-    const gt = GROUND[w.groundAt(this.pos.x, this.pos.z)] || GROUND[0];
+    const gk = w.groundAt(this.pos.x, this.pos.z), gt = gk === 2 && w.theme?.water === 'ice' ? ICE : GROUND[gk] || GROUND[0];
     let { throttle: th, steer } = this.alive ? this.input : { throttle: 0, steer: 0 };
     // car-like reverse: backing up while steering left swings the tank toward its left
     if (this.input.carReverse && (th < 0 || (th === 0 && this.speed < -1))) steer = -steer;

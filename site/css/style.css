@@ -848,15 +848,15 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-roster div.unseen span::after { content: ' ?'; color: var(--faint); }
 .g-roster div.unseen { opacity: 0.6; }
 @media (pointer: coarse) { .g-camo { bottom: calc(70px + env(safe-area-inset-bottom)); } .g-lamp { top: calc(84px + env(safe-area-inset-top)); } }
-/* HUD layout: minimap bottom-left, tank view bottom-right */
-.g-minimap { top: auto; right: auto; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: 200px; height: 200px; }
+/* HUD layout: minimap bottom-right, tank view bottom-left */
+.g-minimap { top: auto; left: auto; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: 200px; height: 200px; }
 .g-roster.foe { top: calc(64px + env(safe-area-inset-top)); }
-.g-tankview { position: absolute; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: 150px; display: grid; gap: 4px; justify-items: center; }
+.g-tankview { position: absolute; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: 150px; display: grid; gap: 4px; justify-items: center; }
 .g-tankview canvas { width: 150px; height: 150px; }
 .g-kit { font: 700 10.5px/1.3 var(--head); letter-spacing: 1px; text-align: center; color: #7dff7a; text-shadow: 0 1px 3px #000; }
 .g-kit.cool { color: var(--dim); }
 .g-kit.need { color: #ff6b5b; animation: blink 0.6s infinite alternate; }
-.g-dlog { left: auto; right: 12px; bottom: calc(196px + env(safe-area-inset-bottom)); }
+.g-dlog { left: auto; right: 12px; bottom: calc(224px + env(safe-area-inset-bottom)); }
 .g-dl { background: linear-gradient(270deg, rgba(10, 11, 9, 0.72), rgba(10, 11, 9, 0.2)); }
 .g-repairbtn { position: absolute; right: calc(28px + env(safe-area-inset-right)); bottom: calc(176px + env(safe-area-inset-bottom)); width: 60px; height: 40px;
   border: 1px solid rgba(125, 255, 122, 0.5); background: rgba(10, 11, 9, 0.5); color: #7dff7a; font: 700 10px var(--head); letter-spacing: 1.2px; }
@@ -871,3 +871,28 @@ html.g-playing, html.g-playing body { overflow: hidden; }
   .g-kit { font-size: 9px; }
 }
 @media (max-width: 720px) and (pointer: fine) { .g-minimap { width: 130px; height: 130px; } .g-tankview canvas { width: 110px; height: 110px; } .g-tankview { width: 110px; } }
+
+/* map picker */
+.g-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(760px, 100%); }
+.g-maps.busy { opacity: 0.55; pointer-events: none; }
+.g-mcard { position: relative; display: grid; gap: 3px; align-content: end; min-height: 64px; padding: 9px 11px; text-align: left; cursor: pointer; color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18); clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  background-size: cover; transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85); }
+.g-mcard::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 20%, rgba(0, 0, 0, 0.55)); pointer-events: none; }
+.g-mcard > * { position: relative; z-index: 1; }
+.g-mcard b { font: 400 15px/1.1 var(--stencil); letter-spacing: 0.5px; }
+.g-mcard small { font: 600 10.5px/1.25 var(--body); opacity: 0.9; }
+.g-mcard:hover { transform: translateY(-2px); border-color: rgba(255, 174, 26, 0.6); }
+.g-mcard.on { border-color: var(--pri); box-shadow: 0 0 18px -4px rgba(255, 174, 26, 0.75); }
+.g-mcard.on b { color: var(--pri); }
+.g-mcard.m-valley { background-image: linear-gradient(180deg, #5d7186 0%, #9a8f7a 42%, #66763a 43%, #4b5a2c 100%); }
+.g-mcard.m-desert { background-image: linear-gradient(180deg, #5f8fc4 0%, #e6d0a6 42%, #dcb882 43%, #b4905e 100%); }
+.g-mcard.m-snow { background-image: linear-gradient(180deg, #8495a8 0%, #dce3ea 42%, #f4f8fb 43%, #cfd8df 100%); }
+.g-mcard.m-snow small, .g-mcard.m-desert small { opacity: 1; }
+@media (max-width: 560px) { .g-mcard { min-height: 52px; padding: 7px 8px; } .g-mcard b { font-size: 12.5px; } .g-mcard small { display: none; } }
+
+/* stronger scrim so the welcome text stays readable on bright maps */
+.g-welcome { gap: 10px; background: linear-gradient(180deg, rgba(8, 9, 7, 0.6), rgba(8, 9, 7, 0.45) 60%, rgba(8, 9, 7, 0.7)); }
+.g-welcome p { max-width: 60ch; font-size: 13px; opacity: 0.95; }
+.stage-wrap .stage:has(.g-maps) { min-height: 500px; }
+@media (max-width: 560px) { .stage-wrap .stage:has(.g-maps) { min-height: 540px; } }

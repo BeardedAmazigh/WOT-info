@@ -145,3 +145,19 @@ export function waterNormals(size = 256) {
     g.putImageData(img, 0, 0);
   }, { srgb: false });
 }
+
+export const snowRoof = () => canvasTexture(256, 256, (g, w, h) => {
+  g.fillStyle = '#eef3f7'; g.fillRect(0, 0, w, h);
+  // a few tile edges and dark gaps poking through the snow
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(90,60,45,${0.15 + rnd() * 0.35})`; g.fillRect(rnd() * w, rnd() * h, 6 + rnd() * 30, 2 + rnd() * 3); }
+  stains(g, w, h, 8, 'rgba(160,180,200,0.25)');
+  speckle(g, w, h, 3000, 0.05, 0.1);
+});
+export const adobe = () => canvasTexture(256, 256, (g, w, h) => {
+  g.fillStyle = '#d2b17f'; g.fillRect(0, 0, w, h);
+  stains(g, w, h, 18, 'rgba(120,85,50,0.18)');
+  for (let i = 0; i < 6; i++) { const x = rnd() * w, y = rnd() * h; g.fillStyle = '#a88356'; g.fillRect(x, y, 20 + rnd() * 40, 10 + rnd() * 20); }
+  g.strokeStyle = 'rgba(90,60,35,0.4)';
+  for (let i = 0; i < 8; i++) { let x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (rnd() - 0.5) * 24; y += rnd() * 20; g.lineTo(x, y); } g.stroke(); }
+  speckle(g, w, h, 6000, 0.1, 0.06);
+});

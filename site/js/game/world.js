@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addHedgehogs, addRoadside, addClouds, propMaterials } from './props.js';
 import { waterNormals } from './textures.js';
+import { THEMES } from './themes.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -39,8 +40,14 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 
 // ---------------------------------------------------------------- world
 export class World {
-  constructor(scene, { seed = 7, quality = 1 } = {}) {
-    this.scene = scene;
+  constructor(scene, { seed = 7, quality = 1, theme = 'valley' } = {}) {
+    this.theme = THEMES[theme] || THEMES.valley;
+    const T = this.theme;
+    // everything this map creates lives under one group so maps can be swapped
+    this.root = new THREE.Group();
+    scene.add(this.root);
+    this.parentScene = scene;
+    this.scene = this.root;
     const rng = rngFrom(seed);
     this.rng = rng;
     const noise = makeNoise(rng);
@@ -59,10 +66,14 @@ export class World {
     let riverMin = Infinity;
     for (let iz = 0; iz < S; iz++) for (let ix = 0; ix < S; ix++) {
       const x = -MAP / 2 + ix * CELL, z = -MAP / 2 + iz * CELL;
-      let y = fbm(x * 0.0065, z * 0.0065, 5) * 21;
-      y += Math.abs(fbm(x * 0.021 + 50, z * 0.021 + 50, 3)) * 3.5;
+      let y = fbm(x * 0.0065, z * 0.0065, 5) * T.terrain.amp;
+      y += Math.abs(fbm(x * 0.021 + 50, z * 0.021 + 50, 3)) * T.terrain.bumps;
+      if (T.terrain.dunes) { // wind-shaped dune ridges
+        const ph = x * 0.016 + z * 0.006 + fbm(x * 0.004, z * 0.004, 2) * 7;
+        y += T.terrain.dunes * (Math.pow(1 - Math.abs(Math.sin(ph)), 2.2) - 0.35) * (0.6 + 0.4 * fbm(x * 0.01 + 3, z * 0.01, 2));
+      }
       const dr = Math.abs(z - this.riverZ(x));
-      y -= 7 * Math.exp(-((dr / 16) ** 2));
+      y -= T.terrain.river * Math.exp(-((dr / 16) ** 2));
       for (const [sx, sz, base, r0, r1] of [[SPAWN_PLAYER.x, SPAWN_PLAYER.y, 4, 62, 22], [SPAWN_ENEMY.x, SPAWN_ENEMY.y, 5, 62, 22], [CAP.x, CAP.y, 3, 50, 24]]) {
         const k = smooth(r0, r1, Math.hypot(x - sx, z - sz));
         y = y * (1 - k) + base * k;
@@ -72,7 +83,7 @@ export class World {
       h[iz * S + ix] = y;
       if (dr < 5 && edge < MAP / 2 - 60) riverMin = Math.min(riverMin, y);
     }
-    this.water = riverMin + 1.3;
+    this.water = riverMin + T.terrain.waterAbove;
     for (let i = 0; i < h.length; i++) h[i] = Math.max(h[i], this.water - 1.5); // shallow, fordable water everywhere
     this.h = h;
     this.S = S;
@@ -163,11 +174,12 @@ export class World {
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const col = new Float32Array(pos.count * 3);
+    const TG = this.theme.ground;
     const C = {
-      grass: [new THREE.Color('#4b5a2c'), new THREE.Color('#66763a')],
-      dry: [new THREE.Color('#7d7548'), new THREE.Color('#948a58')],
-      mud: new THREE.Color('#4a3d2b'), bed: new THREE.Color('#3b3626'),
-      rock: [new THREE.Color('#5f5b53'), new THREE.Color('#7a756b')],
+      grass: TG.grass.map((h) => new THREE.Color(h)),
+      dry: TG.dry.map((h) => new THREE.Color(h)),
+      mud: new THREE.Color(TG.mud), bed: new THREE.Color(TG.bed),
+      rock: TG.rock.map((h) => new THREE.Color(h)),
     };
     const c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
@@ -181,7 +193,7 @@ export class World {
         case 4: c.copy(C.dry[0]).lerp(C.dry[1], v); break;
         case 1: c.copy(C.mud).lerp(C.grass[0], v * 0.3); break;
         case 2: c.copy(C.bed); break;
-        case 5: c.set('#7d6a4b').lerp(C.mud, 0.25 + 0.3 * v); break;
+        case 5: c.set(TG.road).lerp(C.mud, 0.25 + 0.3 * v); break;
         default: c.copy(C.rock[0]).lerp(C.rock[1], v);
       }
       c.multiplyScalar(0.85 + 0.3 * v);
@@ -210,8 +222,10 @@ export class World {
     this.waterNormal.repeat.set(MAP / 14, MAP / 14);
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP, MAP).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x22404a, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.86,
-        normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.3 }),
+      this.theme.water === 'ice'
+        ? new THREE.MeshStandardMaterial({ color: 0xcfe4ef, roughness: 0.12, metalness: 0.05, normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 1.1 })
+        : new THREE.MeshStandardMaterial({ color: this.theme.key === 'desert' ? 0x2f5a5c : 0x22404a, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.86,
+          normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.3 }),
     );
     m.position.y = this.water;
     m.receiveShadow = true;
@@ -225,7 +239,7 @@ export class World {
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { top: { value: new THREE.Color('#4d6276') }, mid: { value: new THREE.Color('#9a8f7a') }, bot: { value: new THREE.Color('#6d6252') }, sun: { value: new THREE.Vector3(-0.55, 0.32, 0.4).normalize() } },
+      uniforms: { top: { value: new THREE.Color(this.theme.sky.top) }, mid: { value: new THREE.Color(this.theme.sky.mid) }, bot: { value: new THREE.Color(this.theme.sky.bot) }, sun: { value: new THREE.Vector3(...this.theme.sun.dir).normalize() } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun; varying vec3 vDir;
         void main(){ float y = vDir.y; vec3 c = y > 0.0 ? mix(mid, top, smoothstep(0.0, 0.55, y)) : mix(mid, bot, smoothstep(0.0, -0.2, y));
@@ -257,25 +271,25 @@ export class World {
       const len = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / len, nz = (bx - ax) / len;
       const x = bx + nx * side * 14, z = bz + nz * side * 14;
       if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
-      this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.75));
+      this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.75, this.theme.house));
     }
     for (let k = 0, tries = 0; k < 4 && tries < 300; tries++) {
       const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
       if (!okSpot(x, z, 45) || this.normalAt(x, z).y < 0.93) continue;
       k++;
-      this.houses.push(addHouse(this, x, z, rng() * Math.PI, true));
+      this.houses.push(addHouse(this, x, z, rng() * Math.PI, true, this.theme.house));
     }
 
     addRocks(this, okSpot, Math.round(120 * (0.7 + 0.3 * quality)));
 
     // Forest: pines and broadleaf trees, instanced per species and knockable
-    const species = treeSpecies(rng), M = propMaterials();
-    const nTrees = Math.round(760 * quality);
+    const species = treeSpecies(rng, this.theme), M = propMaterials(this.theme);
+    const nTrees = Math.round(this.theme.treeCount * quality);
     const lists = [[], []];
     this.trees = [];
     for (let tries = 0; this.trees.length < nTrees && tries < 30000; tries++) {
       const x = (rng() - 0.5) * MAP, z = (rng() - 0.5) * MAP;
-      if (!okSpot(x, z, 30) || this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < 0.02) continue;
+      if (!okSpot(x, z, 30) || this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < (this.theme.key === 'desert' ? 0.12 : 0.02)) continue;
       const sp = this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1;
       const t = { x, z, y: this.heightAt(x, z) - 0.25, s: 0.75 + rng() * 0.55, rot: rng() * 6.28, fallen: false, fall: 0, axis: new THREE.Vector3(1, 0, 0), sp, i: lists[sp].length };
       lists[sp].push(t);
@@ -310,7 +324,8 @@ export class World {
       if (!this.bushGrid.has(k)) this.bushGrid.set(k, []);
       this.bushGrid.get(k).push(b);
     }
-    this.clouds = addClouds(this.scene, rng);
+    this.clouds = addClouds(this.scene, rng, this.theme.clouds);
+    if (this.theme.snowfall) this.buildSnowfall();
   }
 
   /** Camouflage bonus from standing inside a bush. */
@@ -348,18 +363,56 @@ export class World {
     t.fall = 0.001;
     (this.fallen ||= []).push(t);
   }
-  update(dt) {
+  buildSnowfall() {
+    const n = 4500, pos = new Float32Array(n * 3);
+    this.snowSpeed = new Float32Array(n);
+    for (let i = 0; i < n; i++) { pos.set([(Math.random() - 0.5) * 160, Math.random() * 70, (Math.random() - 0.5) * 160], i * 3); this.snowSpeed[i] = 1.2 + Math.random() * 1.6; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+    this.snow = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, map: new THREE.CanvasTexture(c), size: 0.14, transparent: true, opacity: 0.8, depthWrite: false }));
+    this.snow.frustumCulled = false;
+    this.scene.add(this.snow);
+  }
+  update(dt, cam) {
+    if (this.snow && cam) {
+      const p = this.snow.geometry.attributes.position, a = p.array, t = performance.now() / 1000;
+      this.snow.position.set(Math.floor(cam.x / 160) * 160, 0, Math.floor(cam.z / 160) * 160);
+      const ox = this.snow.position.x, oz = this.snow.position.z;
+      for (let i = 0; i < p.count; i++) {
+        let y = a[i * 3 + 1] - this.snowSpeed[i] * dt;
+        if (y < cam.y - 30) y += 70;
+        if (y > cam.y + 40) y -= 70;
+        a[i * 3 + 1] = y;
+        a[i * 3] += Math.sin(t * 0.7 + i) * 0.3 * dt + 0.4 * dt;
+        // keep flakes in a box around the camera
+        const wx = a[i * 3] + ox, wz = a[i * 3 + 2] + oz;
+        if (wx - cam.x > 80) a[i * 3] -= 160; else if (wx - cam.x < -80) a[i * 3] += 160;
+        if (wz - cam.z > 80) a[i * 3 + 2] -= 160; else if (wz - cam.z < -80) a[i * 3 + 2] += 160;
+      }
+      p.needsUpdate = true;
+    }
     this.waterNormal.offset.x += dt * 0.012;
     this.waterNormal.offset.y += dt * 0.007;
     for (const c of this.clouds) { c.position.x += dt * 2.5; if (c.position.x > 1300) c.position.x = -1300; }
     for (const t of this.trees) if (t.fallen && t.fall < 1) { t.fall = Math.min(1, t.fall + dt * (0.6 + t.fall * 2.2)); this.setTreeMatrix(t); }
   }
 
+  dispose() {
+    this.parentScene.remove(this.root);
+    this.root.traverse((o) => o.geometry?.dispose?.());
+  }
+
   buildMinimap() {
     const size = 200, c = document.createElement('canvas');
     c.width = c.height = size;
     const g = c.getContext('2d'), img = g.createImageData(size, size);
-    const cols = { 0: [74, 88, 44], 4: [118, 110, 70], 1: [70, 58, 40], 2: [44, 70, 80], 3: [96, 92, 84], 5: [140, 120, 86] };
+    const rgb = (h) => { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) * 0.85, ((n >> 8) & 255) * 0.85, (n & 255) * 0.85]; };
+    const TG = this.theme.ground;
+    const cols = { 0: rgb(TG.grass[0]), 4: rgb(TG.dry[0]), 1: rgb(TG.mud), 2: this.theme.water === 'ice' ? [190, 215, 230] : [44, 70, 80], 3: rgb(TG.rock[0]), 5: rgb(TG.road) };
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const wx = -MAP / 2 + (x / size) * MAP, wz = -MAP / 2 + (y / size) * MAP;
       const base = cols[this.groundAt(wx, wz)], sh = 0.75 + this.normalAt(wx, wz).x * 0.6 + (this.heightAt(wx, wz) - this.water) * 0.006;
@@ -367,7 +420,7 @@ export class World {
       img.data[i] = base[0] * sh; img.data[i + 1] = base[1] * sh; img.data[i + 2] = base[2] * sh; img.data[i + 3] = 255;
     }
     g.putImageData(img, 0, 0);
-    g.fillStyle = 'rgba(30,40,24,0.55)';
+    g.fillStyle = this.theme.key === 'snow' ? 'rgba(40,60,45,0.6)' : 'rgba(30,40,24,0.55)';
     for (const t of this.trees) g.fillRect(((t.x + MAP / 2) / MAP) * size - 1, ((t.z + MAP / 2) / MAP) * size - 1, 2, 2);
     g.fillStyle = 'rgba(200,190,170,0.8)';
     for (const o of this.colliders) if (o.kind !== 'tree') g.fillRect(((o.x + MAP / 2) / MAP) * size - 1, ((o.z + MAP / 2) / MAP) * size - 1, 2, 2);

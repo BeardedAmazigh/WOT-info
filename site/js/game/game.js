@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { THEMES, THEME_KEYS } from './themes.js';
 import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 import { Vehicle, SPECS } from './vehicle.js';
 import { Effects } from './fx.js';
@@ -181,6 +182,7 @@ class Game {
     this.keys = {};
     this.controls = new Controls();
     this.selectedKey = SPECS[store.get('game:tank', 'player')] ? store.get('game:tank', 'player') : 'player';
+    this.mapKey = THEMES[store.get('game:map', 'valley')] ? store.get('game:map', 'valley') : 'valley';
     this.camYaw = Math.PI / 2; this.camPitch = -0.1; this.camDist = 13; this.sniper = false; this.zoom = 0;
     this.shake = 0;
 
@@ -202,7 +204,7 @@ class Game {
     scene.environment = this.envTex;
     pmrem.dispose();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 4000);
-    scene.add(new THREE.HemisphereLight(0xc9d4e0, 0x4a4030, 0.75));
+    scene.add((this.hemi = new THREE.HemisphereLight(0xc9d4e0, 0x4a4030, 0.75)));
     const sun = (this.sun = new THREE.DirectionalLight(0xffe2b8, 2.6));
     sun.castShadow = true;
     sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
@@ -212,7 +214,8 @@ class Game {
     scene.add(sun, sun.target);
     this.sunDir = new THREE.Vector3(-0.55, 0.62, 0.42).normalize();
 
-    this.world = new World(scene, { seed: 11, quality: small ? 0.6 : 1 });
+    this.quality = small ? 0.6 : 1;
+    this.world = this.makeWorld(this.mapKey);
     this.fx = new Effects(scene, this.world);
     this.audio = new GameAudio();
     this.ray = new THREE.Raycaster();
@@ -239,9 +242,35 @@ class Game {
     if (/[?&]debug\b/.test(location.search)) { window.__game = this; this.AIClass = AI; } // test hook
   }
 
+  // ---------------------------------------------------------------- maps
+  makeWorld(key) {
+    const T = THEMES[key], sc = this.scene;
+    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37 }[key], quality: this.quality, theme: key });
+    sc.fog.color.setHex(T.fog); sc.fog.near = T.fogNear; sc.fog.far = T.fogFar;
+    this.sun.color.setHex(T.sun.color); this.sun.intensity = T.sun.intensity;
+    this.sunDir = new THREE.Vector3(...T.sun.dir).normalize();
+    this.hemi.color.setHex(T.hemi.sky); this.hemi.groundColor.setHex(T.hemi.ground); this.hemi.intensity = T.hemi.intensity;
+    return w;
+  }
+  loadMap(key) {
+    if (key === this.mapKey && this.world) return;
+    this.mapKey = key;
+    store.set('game:map', key);
+    this.clearEntities();
+    this.world.dispose();
+    if (this.capGroup) { this.scene.remove(this.capGroup); this.capGroup.traverse((o) => o.geometry?.dispose()); }
+    this.world = this.makeWorld(key);
+    this.fx.world = this.world;
+    this.buildCapture();
+    this.setupPreview();
+  }
+
   // ---------------------------------------------------------------- capture point
   buildCapture() {
     const w = this.world, cx = CAP.x, cz = CAP.y, y0 = w.heightAt(cx, cz);
+    const grp = (this.capGroup = new THREE.Group());
+    const scene = { add: (...o) => grp.add(...o) };
+    this.scene.add(grp);
     this.cap = { team: null, progress: [0, 0], contested: false, inside: [0, 0] };
     // ring that hugs the terrain
     const seg = 128, pos = [], idx = [];
@@ -257,27 +286,27 @@ class Game {
     rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     rg.setIndex(idx);
     this.capRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
-    this.scene.add(new THREE.Mesh(rg, this.capRingMat));
+    scene.add(new THREE.Mesh(rg, this.capRingMat));
     // light beam
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 60, 16, 1, true), this.beamMat);
     beam.position.set(cx, y0 + 30, cz);
-    this.scene.add(beam);
+    scene.add(beam);
     // flag pole and waving cloth
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x8a8a84, metalness: 0.8, roughness: 0.35 }));
     pole.position.set(cx, y0 + 5, cz);
     pole.castShadow = true;
-    this.scene.add(pole);
+    scene.add(pole);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x55524a, roughness: 0.9 }));
     base.position.set(cx, y0 + 0.2, cz);
-    this.scene.add(base);
+    scene.add(base);
     this.clothGeo = new THREE.PlaneGeometry(3.2, 2, 14, 6).translate(1.6, 0, 0);
     this.clothBase = this.clothGeo.attributes.position.array.slice();
     this.flagMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, side: THREE.DoubleSide, roughness: 0.8 });
     this.flag = new THREE.Mesh(this.clothGeo, this.flagMat);
     this.flag.position.set(cx, y0 + 8.9, cz);
     this.flag.castShadow = true;
-    this.scene.add(this.flag);
+    scene.add(this.flag);
   }
 
   updateCapture(dt) {
@@ -323,7 +352,8 @@ class Game {
     this.welcome.innerHTML = `
       <div class="g-badge">Mini game</div>
       <h2 class="stencil">Operation Ironvale</h2>
-      <p>7 vs 7 on a 900 m battlefield. Spot before you're spotted: bushes and fallen trees hide you, moving and firing give you away. Destroy the enemy team or capture the flag. Angle your armour, aim for weak spots, and use HE to flush tanks out of cover.</p>
+      <p>7 vs 7 on a 900 m battlefield. Spot before you're spotted: bushes and fallen trees hide you, moving and firing give you away. Destroy the enemy team or capture the flag.</p>
+      <div class="g-maps" role="radiogroup" aria-label="Choose the battlefield"></div>
       <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
       <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
       <div class="g-keys"></div>
@@ -332,6 +362,7 @@ class Game {
     this.welcome.querySelector('.g-play').addEventListener('click', () => this.start());
     this.welcome.querySelector('.g-ctrl')?.addEventListener('click', () => this.openControls());
     this.drawPicker();
+    this.drawMaps();
 
     const shell = (this.shell = document.createElement('div'));
     shell.className = 'g-shell';
@@ -411,6 +442,20 @@ class Game {
       store.set('game:tank', this.selectedKey);
       this.drawPicker();
       if (this.state === 'preview') this.setupPreview();
+    }));
+  }
+
+  drawMaps() {
+    const el = this.welcome.querySelector('.g-maps');
+    el.innerHTML = THEME_KEYS.map((k) => {
+      const T = THEMES[k];
+      return `<button type="button" class="g-mcard m-${k} ${k === this.mapKey ? 'on' : ''}" data-m="${k}" role="radio" aria-checked="${k === this.mapKey}"><b>${T.name}</b><small>${T.blurb}</small></button>`;
+    }).join('');
+    el.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.m === this.mapKey) return;
+      el.classList.add('busy');
+      // let the button state paint before the (blocking) terrain rebuild
+      setTimeout(() => { this.loadMap(b.dataset.m); el.classList.remove('busy'); this.drawMaps(); }, 30);
     }));
   }
 
@@ -1323,17 +1368,18 @@ class Game {
     // repair kit status
     const left = Math.max(0, p.kitReadyAt - this.time), key = this.controls.primary('repair');
     this.ui.kit.className = `g-kit ${p.immobile ? 'need' : ''} ${left > 0 ? 'cool' : ''}`;
-    this.ui.kit.textContent = p.immobile ? (left > 0 ? `TRACKED · kit in ${Math.ceil(left)} s · auto ${Math.ceil(Math.max(0, p.trackRepairAt - this.time))} s` : `TRACKED · press ${key}`) : left > 0 ? `Repair kit ${Math.ceil(left)} s` : `Repair kit ready (${key})`;
+    this.ui.kit.textContent = p.immobile ? (left > 0 ? `TRACKED · kit in ${Math.ceil(left)} s · auto ${Math.ceil(Math.max(0, p.trackRepairAt - this.time))} s` : (this.touch ? 'TRACKED · tap REPAIR' : `TRACKED · press ${key}`)) : left > 0 ? `Repair kit ${Math.ceil(left)} s` : (this.touch ? 'Repair kit ready' : `Repair kit ready (${key})`);
   }
 
   vehicleFx(v, dt) {
     const s = v.spec, d = s.dims, f = v.forward(), r = v.right(), ground = this.world.groundAt(v.pos.x, v.pos.z);
+    const TH = this.world.theme, ice = TH.water === 'ice' && ground === 2;
     [-1, 1].forEach((side, i) => {
       if (v.markDist[i] >= 0.55) {
         v.markDist[i] = 0;
-        if (ground !== 2) {
+        if (ground !== 2 || ice) {
           const off = side * (d.W / 2 - d.trackW / 2);
-          this.fx.decals.add(this.world, v.pos.x + r.x * off, v.pos.z + r.z * off, f.x, f.z, 0.62, d.trackW * 0.95, ground === 3 ? [0.3, 0.29, 0.27] : [0.17, 0.13, 0.09], ground === 3 ? 0.25 : 0.5, 45);
+          this.fx.decals.add(this.world, v.pos.x + r.x * off, v.pos.z + r.z * off, f.x, f.z, 0.62, d.trackW * 0.95, ground === 3 ? [0.3, 0.29, 0.27] : TH.trackMark, ground === 3 ? 0.25 : ice ? 0.3 : 0.5, 45);
         }
       }
     });
@@ -1341,8 +1387,8 @@ class Game {
     if (sp > 2 && Math.random() < sp * 0.05) {
       const back = -Math.sign(v.speed) * d.L * 0.5, side = Math.random() < 0.5 ? -1 : 1, off = side * (d.W / 2 - d.trackW / 2);
       const x = v.pos.x + f.x * back + r.x * off, z = v.pos.z + f.z * back + r.z * off;
-      if (ground === 2) this.fx.smoke.emit({ x, y: this.world.water + 0.2, z, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.9, s0: 0.5, s1: 2.2, c0: [0.85, 0.9, 0.92], a0: 0.6, a1: 0, grav: 6 });
-      else this.fx.smoke.emit({ x, y: v.pos.y + 0.4, z, vx: -f.x * v.speed * 0.15 + (Math.random() - 0.5), vy: 0.6 + Math.random(), vz: -f.z * v.speed * 0.15 + (Math.random() - 0.5), life: 2 + Math.random() * 1.5, s0: 1, s1: 4, c0: ground === 3 ? [0.55, 0.53, 0.5] : [0.52, 0.45, 0.33], a0: 0.2, a1: 0, drag: 0.8 });
+      if (ground === 2 && !ice) this.fx.smoke.emit({ x, y: this.world.water + 0.2, z, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.9, s0: 0.5, s1: 2.2, c0: [0.85, 0.9, 0.92], a0: 0.6, a1: 0, grav: 6 });
+      else this.fx.smoke.emit({ x, y: v.pos.y + 0.4, z, vx: -f.x * v.speed * 0.15 + (Math.random() - 0.5), vy: 0.6 + Math.random(), vz: -f.z * v.speed * 0.15 + (Math.random() - 0.5), life: 2 + Math.random() * 1.5, s0: 1, s1: 4, c0: ground === 3 ? [0.55, 0.53, 0.5] : ice ? [0.88, 0.92, 0.96] : TH.dust, a0: TH.key === 'valley' ? 0.2 : 0.3, a1: 0, drag: 0.8 });
     }
     // exhaust when the engine works hard
     if ((Math.abs(v.input.throttle) > 0.3 || Math.abs(v.input.steer) > 0.3) && Math.random() < 0.3) {
@@ -1403,7 +1449,7 @@ class Game {
     this.updateCapture(dt);
     if (this.state !== 'preview' && (this.spotT = (this.spotT || 0) - dt) <= 0) { this.spotT = 0.25; this.updateSpotting(); }
     for (const w of this.wrecks) { w.t += dt; if (w.t < 40) this.fx.burn(w.v.center, Math.max(0.15, 1 - w.t / 40)); }
-    this.world.update(dt);
+    this.world.update(dt, this.camera.position);
     this.fx.update(dt);
     this.updateCamera(dt);
 
