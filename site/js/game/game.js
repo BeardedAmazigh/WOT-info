@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { THEMES, THEME_KEYS } from './themes.js';
 import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 import { Vehicle, SPECS } from './vehicle.js';
+import { NATIONS, NATION_KEYS, CLASS_KEYS, CLASSES, SHELLS } from './nations.js';
 import { Effects } from './fx.js';
 import { GameAudio } from './audio.js';
 import { Controls, ACTIONS, LAYOUT_NAMES } from './controls.js';
@@ -31,15 +32,24 @@ class AI {
     this.scanT = Math.random() * 0.4;
     this.target = null; this.los = false; this.lastSeen = null;
     this.stuck = 0; this.unstick = 0;
-    this.range = { light: 70, medium: 105, heavy: 85, player: 100 }[v.key] || 90;
-    this.skill = { light: 1.25, medium: 1, heavy: 0.85, player: 1 }[v.key] || 1;
-    this.role = v.key === 'light' ? 'scout' : v.key === 'td' ? 'sniper' : Math.random() < 0.4 ? 'cap' : 'fight';
+    // Soviet crews close in to brawl, German crews keep their distance and snipe
+    this.range = ({ light: 70, medium: 105, heavy: 85 }[v.cls] || 90) * ({ ussr: 0.8, germany: 1.2 }[v.spec.nation] || 1);
+    this.skill = { light: 1.25, medium: 1, heavy: 0.85 }[v.cls] || 1;
+    this.role = v.cls === 'light' ? 'scout' : v.cls === 'td' ? 'sniper' : Math.random() < 0.4 ? 'cap' : 'fight';
     // personal spot inside the circle so cappers don't stack
     const a = Math.random() * Math.PI * 2, r = Math.random() * CAP_R * 0.55;
     this.capSpot = new THREE.Vector3(CAP.x + Math.cos(a) * r, 0, CAP.y + Math.sin(a) * r);
     this.firstShot = game.time + 3 + Math.random() * 3;
     if (this.role === 'scout') this.bush = this.pickBush(40, 220);
     if (this.role === 'sniper') this.bush = this.pickBush(160, 330);
+  }
+  /** Special rounds against targets the standard AP round struggles with (HESH against thin armour). */
+  chooseAmmo(T) {
+    const v = this.v, sp = v.spec.ammo.SP;
+    v.ammo = 'AP';
+    if (!sp || v.spLeft <= 0) return;
+    const front = T.spec.armor.ufp * 1.5;
+    if (sp.kind === 'hesh' ? T.spec.armor.side < sp.pen * 0.9 && Math.random() < 0.6 : v.spec.ammo.AP.pen < front * 1.1 && Math.random() < 0.7) v.ammo = 'SP';
   }
   /** A bush on the forward edge of our half, to sit in and spot from. */
   pickBush(near, far) {
@@ -80,7 +90,7 @@ class AI {
       const f = v.forward();
       v.input.aim = new THREE.Vector3(v.pos.x + f.x * 60, v.pos.y + 2, v.pos.z + f.z * 60);
     }
-    if (T && this.los && v.reloadLeft === 0 && (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4 && g.time > this.firstShot && g.clearShot(v, T)) g.fire(v);
+    if (T && this.los && v.reloadLeft === 0 && (v.aimError ?? 1) < 0.025 && v.dispersion < v.spec.disp * 2.4 && g.time > this.firstShot && g.clearShot(v, T)) { this.chooseAmmo(T); g.fire(v); }
 
     // Movement
     this.strafeT -= dt;
@@ -94,10 +104,10 @@ class AI {
       const dirTo = to.clone().normalize(), perp = new THREE.Vector3(-dirTo.z, 0, dirTo.x);
       if (v.spec.traverse) { throttle = dist < 90 ? -0.6 : 0; faceDir = dirTo; }   // TD: swing the hull, keep distance
       else if (this.role === 'cap' && dCap < CAP_R * 0.8) { throttle = 0; faceDir = dirTo; }
-      else if (v.key === 'light') target = T.pos.clone().addScaledVector(perp, this.strafe * 55).addScaledVector(dirTo, -this.range * 0.6);
+      else if (v.cls === 'light') target = T.pos.clone().addScaledVector(perp, this.strafe * 55).addScaledVector(dirTo, -this.range * 0.6);
       else if (dist > this.range + 25) target = T.pos;
       else if (dist < this.range - 30) { throttle = -0.7; faceDir = dirTo; }
-      else if (v.key === 'medium') { target = v.pos.clone().addScaledVector(perp, this.strafe * 30); throttle = 0.6; }
+      else if (v.cls === 'medium') { target = v.pos.clone().addScaledVector(perp, this.strafe * 30); throttle = 0.6; }
       else { throttle = 0; faceDir = dirTo; }
     } else if ((this.role === 'scout' || this.role === 'sniper') && this.bush && (!this.lastSeen || this.role === 'sniper')) {
       if (Math.hypot(this.bush.x - v.pos.x, this.bush.z - v.pos.z) < 2.5) { throttle = 0; faceDir = new THREE.Vector3(0, 0, v.team === 0 ? -1 : 1); }
@@ -124,7 +134,7 @@ class AI {
 
     let steer = 0;
     if (faceDir) {
-      const want = Math.atan2(-faceDir.z, faceDir.x) + (v.key === 'heavy' && !v.elevNeed ? 0.35 * this.strafe : 0);
+      const want = Math.atan2(-faceDir.z, faceDir.x) + (v.cls === 'heavy' && !v.elevNeed ? 0.35 * this.strafe : 0);
       if (v.spec.traverse && Math.abs(wrap(want - v.heading)) < 0.12) faceDir = null;
       if (faceDir) { steer = Math.max(-1, Math.min(1, -wrap(want - v.heading) * 2.5)); if (Math.abs(steer) < 0.15) steer = 0; }
     }
@@ -141,7 +151,7 @@ class AI {
     if (throttle > 0.2) {
       const f = v.forward(), ax = v.pos.x + f.x * 9, az = v.pos.z + f.z * 9;
       for (const c of g.world.near(ax, az)) {
-        if (c.kind === 'tree' && (c.ref.fallen || v.key === 'heavy')) continue;
+        if (c.kind === 'tree' && (c.ref.fallen || v.cls === 'heavy')) continue;
         if (c.h !== undefined && c.h <= v.climb) continue;
         if ((ax - c.x) ** 2 + (az - c.z) ** 2 < (c.r + v.radius + 1) ** 2) { steer = this.strafe; throttle = 0.45; break; }
       }
@@ -185,7 +195,9 @@ class Game {
     this.wrecks = [];
     this.keys = {};
     this.controls = new Controls();
-    this.selectedKey = SPECS[store.get('game:tank', 'player')] ? store.get('game:tank', 'player') : 'player';
+    const savedTank = store.get('game:tank', 'usa_medium');
+    this.selectedKey = SPECS[savedTank] && (savedTank !== 'strider' || this.rewardUnlocked()) ? savedTank : 'usa_medium';
+    this.selNation = SPECS[this.selectedKey].nation === 'reward' ? store.get('game:nation', 'usa') : SPECS[this.selectedKey].nation;
     this.mapKey = THEMES[store.get('game:map', 'valley')] ? store.get('game:map', 'valley') : 'valley';
     this.camYaw = Math.PI / 2; this.camPitch = -0.1; this.camDist = 13; this.sniper = false; this.zoom = 0;
     this.shake = 0;
@@ -358,7 +370,9 @@ class Game {
       <h2 class="stencil">Operation Ironvale</h2>
       <p>7 vs 7 on a 900 m battlefield. Spot before you're spotted: bushes and fallen trees hide you, moving and firing give you away. Destroy the enemy team or capture the flag.</p>
       <div class="g-maps" role="radiogroup" aria-label="Choose the battlefield"></div>
+      <div class="g-nations" role="tablist" aria-label="Choose a nation"></div>
       <div class="g-pick" role="radiogroup" aria-label="Choose your tank"></div>
+      <p class="g-nblurb"></p>
       <div class="g-actions"><button class="btn primary g-play" type="button">▶ Play</button>${this.touch ? '' : '<button class="btn g-ctrl" type="button">⚙ Controls</button>'}</div>
       <div class="g-keys"></div>
       ${best ? `<div class="g-best">Best score <b>${best.toLocaleString('en-US')}</b></div>` : ''}`;
@@ -394,7 +408,7 @@ class Game {
         <div class="g-status">
           <div class="g-hp"><span>HULL</span><div><i></i></div><b></b></div>
           <div class="g-speed"><b>0</b><span>km/h</span></div>
-          <div class="g-ammo"><button data-ammo="AP" class="on"><kbd>1</kbd>AP<small>270 mm</small></button><button data-ammo="HE"><kbd>2</kbd>HE<small>splash</small></button></div>
+          <div class="g-ammo"><button data-ammo="AP" class="on"><kbd>1</kbd><span>AP</span><small>270 mm</small></button><button data-ammo="HE"><kbd>2</kbd><span>HE</span><small>splash</small></button><button data-ammo="SP" class="sp"><kbd>3</kbd><span>SP</span><small></small></button></div>
           <div class="g-rl"><span>READY</span></div>
         </div>
         <button class="g-pausebtn" type="button" aria-label="Pause">❚❚</button>
@@ -423,31 +437,44 @@ class Game {
     this.controls.ready.then(() => this.refreshLabels());
   }
 
+  rewardWins() { return store.get('game:wins', {}) || {}; }
+  rewardUnlocked() { return /[?&]unlock\b/.test(location.search) || THEME_KEYS.every((k) => this.rewardWins()[k]); }
+
   drawPicker() {
-    const keys = ['player', 'light', 'medium', 'heavy', 'td'];
-    const stat = (k) => {
-      const s = SPECS[k], ap = s.ammo.AP;
-      return {
-        armour: (s.armor.tfront + s.armor.ufp * 1.6 + s.armor.side) / (270 + 130 * 1.6 + 90),
-        fire: (((ap.dmg * 60) / s.reload) / ((360 * 60) / 4.2)) * 0.45 + (ap.pen / 300) * 0.35 + (0.2 / s.disp) * 0.2,
-        mobility: (s.maxF / 20) * 0.6 + (s.yaw / 1.25) * 0.4,
-        hp: s.hp / 1900,
-      };
-    };
+    const all = Object.values(SPECS);
+    const norm = (f) => { const vals = all.map(f), lo = Math.min(...vals), hi = Math.max(...vals); return (s) => 0.12 + 0.88 * ((f(s) - lo) / (hi - lo || 1)); };
+    const armour = norm((s) => s.armor.ufp + s.armor.tfront * 0.8 + s.armor.side * 0.6);
+    const fire = norm((s) => ((s.ammo.AP.dmg * 60) / s.reload) * 0.5 + s.ammo.AP.dmg * 2 + s.ammo.AP.pen * 3);
+    const acc = norm((s) => -s.disp);
+    const mob = norm((s) => s.maxF * 0.6 + s.yaw * 8);
+    const view = norm((s) => s.view);
+    const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
+    const card = (sp, extra = '', locked = false) => `<button type="button" class="g-pcard ${sp.key === this.selectedKey ? 'on' : ''} ${locked ? 'locked' : ''} ${sp.reward ? 'reward' : ''}" data-k="${sp.key}" role="radio" aria-checked="${sp.key === this.selectedKey}" ${locked ? 'aria-disabled="true"' : ''}>
+        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round((-sp.elev[0] * 180) / Math.PI)}°</small>
+        ${extra || `${bar('Armour', armour(sp))}${bar('Firepower', fire(sp))}${bar('Accuracy', acc(sp))}${bar('Mobility', mob(sp))}${bar('View', view(sp))}`}</button>`;
+    const nat = this.welcome.querySelector('.g-nations');
+    nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}"><b>${N.name}</b><small>${N.style}</small></button>`; }).join('');
+    this.welcome.querySelector('.g-nblurb').textContent = `${NATIONS[this.selNation].blurb} Special round: ${NATIONS[this.selNation].special.label} (${NATIONS[this.selNation].special.hint.toLowerCase()}).`;
+    const unlocked = this.rewardUnlocked(), wins = this.rewardWins();
+    const lockInfo = `<span class="g-lock">🔒 Win on every map</span>${THEME_KEYS.map((k) => `<span class="g-lockmap ${wins[k] ? 'done' : ''}">${wins[k] ? '✓' : '·'} ${THEMES[k].name}</span>`).join('')}`;
     const el = this.welcome.querySelector('.g-pick');
-    el.innerHTML = keys.map((k) => {
-      const st = stat(k), sp = SPECS[k];
-      const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
-      return `<button type="button" class="g-pcard ${k === this.selectedKey ? 'on' : ''}" data-k="${k}" role="radio" aria-checked="${k === this.selectedKey}">
-        <b>${sp.name}</b><small>${{ player: 'Main battle tank', light: 'Light · scout', medium: 'Medium', heavy: 'Heavy', td: 'Tank destroyer · sniper' }[k]} · ${sp.hp} HP</small>
-        ${bar('Armour', st.armour)}${bar('Firepower', st.fire)}${bar('Mobility', st.mobility)}</button>`;
-    }).join('');
-    el.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
-      this.selectedKey = b.dataset.k;
-      store.set('game:tank', this.selectedKey);
-      this.drawPicker();
-      if (this.state === 'preview') this.setupPreview();
+    el.innerHTML = CLASS_KEYS.map((ck) => card(SPECS[`${this.selNation}_${ck}`])).join('') + card(SPECS.strider, unlocked ? '' : lockInfo, !unlocked);
+    nat.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => {
+      const cls = SPECS[this.selectedKey].reward ? null : SPECS[this.selectedKey].cls;
+      this.selNation = b.dataset.n;
+      store.set('game:nation', this.selNation);
+      if (cls) this.pickTank(`${this.selNation}_${cls}`); else this.drawPicker();
     }));
+    el.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
+      if (b.classList.contains('locked')) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
+      this.pickTank(b.dataset.k);
+    }));
+  }
+  pickTank(k) {
+    this.selectedKey = k;
+    store.set('game:tank', k);
+    this.drawPicker();
+    if (this.state === 'preview') this.setupPreview();
   }
 
   drawMaps() {
@@ -467,12 +494,12 @@ class Game {
   keysHint() {
     if (this.touch) return 'Left stick drives · drag right side to aim · on-screen fire and ammo buttons';
     const c = this.controls;
-    return `${c.moveKeys()} drive · Mouse aim · Click fire · ${c.primary('ap')} AP / ${c.primary('he')} HE · ${c.primary('sniper')} or wheel: sniper · Esc pause`;
+    return `${c.moveKeys()} drive · Mouse aim · Click fire · ${c.primary('ap')} AP / ${c.primary('he')} HE / ${c.primary('sp')} special · ${c.primary('sniper')} or wheel: sniper · Esc pause`;
   }
   refreshLabels() {
     const k = this.welcome?.querySelector('.g-keys');
     if (k) k.textContent = this.keysHint();
-    this.ui?.ammo.forEach((b) => { const kb = b.querySelector('kbd'); if (kb) kb.textContent = this.controls.primary(b.dataset.ammo === 'AP' ? 'ap' : 'he'); });
+    this.ui?.ammo.forEach((b) => { const kb = b.querySelector('kbd'); if (kb) kb.textContent = this.controls.primary({ AP: 'ap', HE: 'he', SP: 'sp' }[b.dataset.ammo]); });
   }
 
   /** Controls settings: keyboard layout, key bindings, mouse sensitivity. */
@@ -521,8 +548,8 @@ class Game {
     this.clearEntities();
     const sx = SPAWN_PLAYER.x, sz = SPAWN_PLAYER.y;
     this.player = this.addVehicle(this.selectedKey, sx, sz - 20, Math.PI / 2 + 0.3, 0);
-    const e1 = this.addVehicle('heavy', sx - 16, sz - 48, -Math.PI / 2 + 0.5, 1);
-    const e2 = this.addVehicle('medium', sx + 18, sz - 52, -Math.PI / 2 - 0.4, 1);
+    const e1 = this.addVehicle(this.selNation === 'germany' ? 'ussr_heavy' : 'germany_heavy', sx - 16, sz - 48, -Math.PI / 2 + 0.5, 1);
+    const e2 = this.addVehicle(this.selNation === 'usa' ? 'ussr_medium' : 'usa_medium', sx + 18, sz - 52, -Math.PI / 2 - 0.4, 1);
     this.previewTanks = [this.player, e1, e2];
     this.previewT = 0;
   }
@@ -551,10 +578,15 @@ class Game {
     this.audio.click();
     this.clearEntities();
     this.player = this.addVehicle(this.selectedKey, SPAWN_PLAYER.x, SPAWN_PLAYER.y, Math.PI / 2, 0, `You · ${SPECS[this.selectedKey].name}`);
-    this.ui.ammo.forEach((b) => { const am = this.player.spec.ammo[b.dataset.ammo]; b.querySelector('small').textContent = b.dataset.ammo === 'AP' ? `${am.pen} mm` : `${am.dmg} dmg`; });
+    this.ui.ammo.forEach((b) => { const am = this.player.spec.ammo[b.dataset.ammo]; b.querySelector('span').textContent = am.label; b.querySelector('small').textContent = b.dataset.ammo === 'HE' ? `${am.dmg} dmg` : `${am.pen} mm`; });
+    this.spShown = -1;
     this.ui.dlog.innerHTML = '';
     this.player.ammo = 'AP';
-    const lineups = [['light', 'medium', 'heavy', 'td', 'medium', 'td'], ['light', 'medium', 'heavy', 'td', 'heavy', 'light', 'td']];
+    // equal class mix on both sides (1 light, 2 medium, 2 heavy, 2 TD); each AI tank's nation is random
+    const COMP = ['light', 'medium', 'heavy', 'td', 'medium', 'heavy', 'td'];
+    const mine = COMP.indexOf(this.player.spec.cls);
+    const pickNation = () => NATION_KEYS[Math.floor(Math.random() * NATION_KEYS.length)];
+    const lineups = [COMP.filter((_, i) => i !== mine), COMP.slice()].map((l) => l.map((c) => `${pickNation()}_${c}`));
     const slots = [[[-60, 6], [-36, -8], [-18, 16], [18, 16], [36, -8], [60, 6]], [[-60, 6], [-36, -8], [-14, 14], [16, 14], [38, -8], [62, 6], [0, 24]]];
     for (const team of [0, 1]) {
       const sp = team === 0 ? SPAWN_PLAYER : SPAWN_ENEMY, dir = team === 0 ? 1 : -1;
@@ -568,6 +600,7 @@ class Game {
     this.battleLeft = BATTLE_TIME;
     this.spectate = null;
     this.outcome = null;
+    this.overT = 0;
     this.cap.progress = [0, 0]; this.cap.team = null;
     this.setAmmo('AP', true);
     this.camYaw = Math.PI / 2; this.camPitch = -0.08; this.camDist = 13; this.setSniper(false);
@@ -620,7 +653,16 @@ class Game {
     store.set('game:best', best);
     const ps = this.player.stats, acc = ps.shots ? Math.round((Math.min(ps.hits, ps.shots) / ps.shots) * 100) : 0;
     const title = { win: 'Victory', lose: 'Defeat', draw: 'Draw' }[o.result];
-    this.menu(`<h3 class="stencil g-res-${o.result}">${title}</h3><p class="g-reason">${o.reason}</p>
+    let unlockNote = '';
+    if (o.result === 'win') {
+      const before = this.rewardUnlocked(), wins = this.rewardWins();
+      if (!wins[this.mapKey]) { wins[this.mapKey] = 1; store.set('game:wins', wins); }
+      const left = THEME_KEYS.filter((k) => !wins[k]).map((k) => THEMES[k].name);
+      unlockNote = !before && this.rewardUnlocked() ? '<p class="g-unlock">🐉 Reward unlocked: the <b>Strider</b> is now in your garage!</p>'
+        : !before ? `<p class="g-unlock small">Strider reward: win on ${left.join(' and ')} to unlock.</p>` : '';
+      this.drawPicker();
+    }
+    this.menu(`<h3 class="stencil g-res-${o.result}">${title}</h3><p class="g-reason">${o.reason}</p>${unlockNote}
       <div class="g-result">
         <div><span>Score</span><b>${score.toLocaleString('en-US')}</b></div><div><span>Best</span><b>${best.toLocaleString('en-US')}</b></div>
         <div><span>Your kills</span><b>${s.kills}</b></div><div><span>Damage dealt</span><b>${Math.round(s.damage).toLocaleString('en-US')}</b></div>
@@ -673,6 +715,7 @@ class Game {
   score() { return Math.round(this.stats.damage + this.stats.kills * 400 + (this.outcome?.result === 'win' ? 2000 : this.outcome?.result === 'draw' ? 500 : 0)); }
   setAmmo(a, silent) {
     if (!this.player?.spec.ammo[a]) return;
+    if (a === 'SP' && this.player.spLeft <= 0) { if (!silent) this.msg(`NO ${this.player.spec.ammo.SP.label} LEFT`, 'nopen'); return; }
     if (this.player.ammo !== a && !silent) {
       // switching rounds forces a partial reload, as in the real thing
       this.player.reloadLeft = Math.max(this.player.reloadLeft, this.player.spec.reload * 0.6);
@@ -759,6 +802,7 @@ class Game {
       if (e.repeat) return;
       if (acts.includes('ap')) this.setAmmo('AP');
       if (acts.includes('he')) this.setAmmo('HE');
+      if (acts.includes('sp')) this.setAmmo('SP');
       if (acts.includes('sniper')) this.setSniper(!this.sniper);
       if (acts.includes('mute')) this.audio.setMuted(!this.audio.muted);
       if (acts.includes('pause')) this.pause();
@@ -860,10 +904,10 @@ class Game {
     if (!shot) return false;
     v.shotsFired = (v.shotsFired || 0) + 1;
     v.stats.shots++;
-    const shell = { pos: shot.origin.clone(), vel: shot.vel, ammoType: shot.ammoType, ammo: shot.ammo, owner: v, pen: shot.ammo.pen, age: 0, ignore: new Set(), ricochets: 0 };
+    const shell = { pos: shot.origin.clone(), start: shot.origin.clone(), vel: shot.vel, ammoType: shot.ammoType, ammo: shot.ammo, owner: v, pen: shot.ammo.pen, age: 0, ignore: new Set(), ricochets: 0 };
     this.shells.push(shell);
     this.fx.tracer(shell);
-    this.fx.muzzle(shot.origin, shot.dir, v.key !== 'light');
+    this.fx.muzzle(shot.origin, shot.dir, v.cls !== 'light');
     const d = shot.origin.distanceTo(this.camera.position);
     if (this.state !== 'preview') this.audio.cannon(d);
     if (v === this.player) this.shake = Math.max(this.shake, 0.55);
@@ -909,7 +953,7 @@ class Game {
     const mine = s.owner === this.player;
     if (best.kind === 'ground' || best.kind === 'block') {
       const p = best.point;
-      if (s.ammoType === 'HE') this.explode(p, s, null);
+      if (SHELLS[s.ammo.kind]?.explosive) this.explode(p, s, null);
       else {
         this.fx.dirt(p);
         if (best.kind === 'block') this.fx.sparks(p, 10, null, [0.9, 0.85, 0.7]);
@@ -944,9 +988,12 @@ class Game {
         }
       }
     }
-    if (s.ammoType === 'AP') {
+    const SH = SHELLS[s.ammo.kind] || SHELLS.ap, label = s.ammo.label || s.ammoType;
+    // sub-calibre rounds lose some penetration over distance
+    if (SH.falloff && !s.fell) { s.fell = true; s.pen *= 1 - SH.falloff * Math.min(1, s.start.distanceTo(p) / 500); }
+    if (!SH.explosive) {
       if (proxy.userData.spaced) {
-        s.pen -= eff;
+        s.pen -= eff * (SH.spacedMul || 1);
         s.ignore.add(proxy);
         this.fx.sparks(p, 10, n);
         if (s.pen <= 0) { this.audio.armorHit(false, dist); report('ABSORBED BY TRACKS', 'nopen'); return false; }
@@ -954,7 +1001,7 @@ class Game {
         return true;
       }
       // steep hits skid off unless the shell hugely overmatches the plate
-      if (angle > 70 && s.ricochets < 1 && s.ammo.pen < t * 4) {
+      if (angle > SH.ricochet && s.ricochets < 1 && s.ammo.pen < t * 4) {
         s.vel.reflect(n).multiplyScalar(0.55);
         s.pen *= 0.7;
         s.ricochets++;
@@ -971,7 +1018,7 @@ class Game {
         this.fx.sparks(p, 26, n);
         this.fx.glow.emit({ x: p.x, y: p.y, z: p.z, life: 0.25, s0: 3, s1: 1, c0: [1, 0.6, 0.2], a0: 1, a1: 0 });
         this.audio.armorHit(true, dist);
-        report(`PENETRATION −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
+        report(`${label === 'AP' ? '' : label + ' '}PENETRATION −${Math.round(dmg)} · ${ZONE_NAMES[zone]}`, 'pen', dmg);
         this.applyDamage(v, dmg, s.owner, p);
       } else {
         this.fx.sparks(p, 18, n);
@@ -984,8 +1031,9 @@ class Game {
     // High explosive: shallow penetration, big blast
     const effHE = proxy.userData.spaced ? eff + v.spec.armor.side : eff;
     const pens = !proxy.userData.spaced && s.pen * (0.85 + Math.random() * 0.3) >= eff;
-    const dmg = pens ? s.ammo.dmg * (0.85 + Math.random() * 0.3) : Math.max(0, s.ammo.dmg * 0.5 - effHE * 1.1);
-    report(pens ? `HE PENETRATION −${Math.round(dmg)}` : dmg > 0 ? `HE HIT −${Math.round(dmg)} · ${ZONE_NAMES[zone]}` : 'HE BLOCKED BY ARMOUR', pens || dmg > 0 ? 'pen' : 'nopen', dmg);
+    const [kd, ka] = s.ammo.kind === 'hesh' ? [0.6, 0.8] : [0.5, 1.1];   // squash head transfers more of its blast through the plate
+    const dmg = pens ? s.ammo.dmg * (0.85 + Math.random() * 0.3) : Math.max(0, s.ammo.dmg * kd - effHE * ka);
+    report(pens ? `${label} PENETRATION −${Math.round(dmg)}` : dmg > 0 ? `${label} HIT −${Math.round(dmg)} · ${ZONE_NAMES[zone]}` : `${label} BLOCKED BY ARMOUR`, pens || dmg > 0 ? 'pen' : 'nopen', dmg);
     if (dmg > 0) this.applyDamage(v, dmg, s.owner, p);
     else if (mine) this.stats.hits++;
     this.explode(p, s, v);
@@ -1215,19 +1263,20 @@ class Game {
       const hd = hits[0]?.distance ?? Infinity, bd = bh?.distance ?? Infinity, td = tp ? tp.distanceTo(prev) : Infinity;
       if (hd < bd && hd < td) {
         let penLeft = am.pen, info = null;
+        const SH = SHELLS[am.kind] || SHELLS.ap;
         for (const h of hits) {
           const n = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
           const cos = Math.abs(seg.dot(n)), eff = h.object.userData.armor / Math.max(cos, 0.08);
           const ang = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
-          if (h.object.userData.spaced) { penLeft -= eff; continue; }
+          if (h.object.userData.spaced) { penLeft -= eff * (SH.spacedMul || 1); continue; }
           info = { eff, ang, zone: h.object.userData.zone };
           break;
         }
         let state = 'neutral';
         if (info) {
-          if (p.ammo === 'AP' && info.ang > 70) state = 'bad';
+          if (!SH.explosive && info.ang > SH.ricochet) state = 'bad';
           else state = penLeft >= info.eff * 1.12 ? 'good' : penLeft >= info.eff * 0.88 ? 'maybe' : 'bad';
-          if (p.ammo === 'HE') state = 'he';
+          if (SH.explosive) state = 'he';
         }
         return { point: hits[0].point, state, info };
       }
@@ -1238,6 +1287,13 @@ class Game {
 
   updateHud() {
     const p = this.player, cam = this.camera, w = this.shell.clientWidth, h = this.shell.clientHeight;
+    if (this.spShown !== p.spLeft) {
+      this.spShown = p.spLeft;
+      const b = this.ui.ammo[2];
+      b.querySelector('small').textContent = `${p.spec.ammo.SP.pen} mm · ×${p.spLeft}`;
+      b.classList.toggle('empty', p.spLeft <= 0);
+      if (p.ammo === 'AP') this.ui.ammo.forEach((x) => x.classList.toggle('on', x.dataset.ammo === 'AP'));
+    }
     const m = this.gunMarker();
     const sp = m.point.clone().project(cam);
     const x = (sp.x * 0.5 + 0.5) * w, y = (-sp.y * 0.5 + 0.5) * h;

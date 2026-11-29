@@ -2,61 +2,23 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAP } from './world.js';
 
-// ---------------------------------------------------------------- vehicle catalogue (original designs)
-// armour in mm; slopes come from the actual plate geometry, so effective thickness depends on impact angle.
-export const SPECS = {
-  td: {
-    name: 'Fury tank destroyer', team: 1, paint: 'enemy', hp: 1250,
-    dims: { L: 7.0, W: 3.5, H: 1.35, trackW: 0.6, wheelR: 0.36, wheels: 6, ufp: 26, tl: 3.4, tw: 3.0, th: 0.9, tx: 0.55, turret: 'casemate', gunLen: 6.2, gunR: 0.11 },
-    armor: { ufp: 200, lfp: 80, belly: 20, roof: 25, rear: 30, side: 55, track: 25, tfront: 240, tside: 70, trear: 35, troof: 25, mantlet: 270 },
-    maxF: 13, maxR: 6, accel: 3.4, turn: 3, yaw: 0.7, view: 370, camo: 0.5, camoMove: 0.55, fireCamo: 0.55,
-    turretSpeed: 0.55, elevSpeed: 0.4, elev: [-0.15, 0.3], traverse: 0.21,
-    reload: 7.5, aimTime: 1.5, disp: 0.2,
-    ammo: { AP: { dmg: 440, pen: 300, speed: 380 }, HE: { dmg: 560, pen: 70, speed: 250, splash: 8.5 } },
-  },
-  player: {
-    name: 'Strider MBT', team: 0, paint: 'nato', hp: 1900,
-    dims: { L: 7.4, W: 3.7, H: 1.55, trackW: 0.62, wheelR: 0.34, wheels: 7, ufp: 12, tl: 3.9, tw: 2.9, th: 0.72, tx: 0.15, turret: 'wedge', gunLen: 5.6, gunR: 0.1 },
-    armor: { ufp: 130, lfp: 70, belly: 20, roof: 30, rear: 45, side: 75, track: 25, tfront: 270, tside: 110, trear: 55, troof: 35, mantlet: 230 },
-    maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, yaw: 0.95, view: 350, camo: 0.18, camoMove: 0.55, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-0.175, 0.36],
-    reload: 4.2, aimTime: 1.7, disp: 0.3,
-    ammo: { AP: { dmg: 360, pen: 270, speed: 330 }, HE: { dmg: 480, pen: 60, speed: 230, splash: 8 } },
-  },
-  light: {
-    name: 'Lynx scout', team: 1, paint: 'enemy', hp: 780,
-    dims: { L: 5.4, W: 2.9, H: 1.3, trackW: 0.5, wheelR: 0.3, wheels: 5, ufp: 34, tl: 2.3, tw: 2.0, th: 0.62, tx: -0.2, turret: 'box', gunLen: 3.5, gunR: 0.065 },
-    armor: { ufp: 40, lfp: 30, belly: 15, roof: 15, rear: 20, side: 25, track: 15, tfront: 50, tside: 30, trear: 20, troof: 15, mantlet: 60 },
-    maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, yaw: 1.25, view: 445, camo: 0.45, camoMove: 1.0, turretSpeed: 1.3, elevSpeed: 0.6, elev: [-0.16, 0.36],
-    reload: 3.2, aimTime: 1.4, disp: 0.42,
-    ammo: { AP: { dmg: 160, pen: 150, speed: 300 }, HE: { dmg: 230, pen: 40, speed: 220, splash: 5 } },
-  },
-  medium: {
-    name: 'Warden medium', team: 1, paint: 'enemy', hp: 1150,
-    dims: { L: 6.4, W: 3.25, H: 1.55, trackW: 0.56, wheelR: 0.38, wheels: 5, ufp: 27, tl: 2.9, tw: 2.4, th: 0.8, tx: 0, turret: 'box', gunLen: 4.4, gunR: 0.085 },
-    armor: { ufp: 100, lfp: 60, belly: 20, roof: 22, rear: 35, side: 50, track: 20, tfront: 170, tside: 85, trear: 45, troof: 25, mantlet: 170 },
-    maxF: 15, maxR: 7, accel: 4.2, turn: 3.6, yaw: 0.9, view: 390, camo: 0.3, camoMove: 0.75, turretSpeed: 0.85, elevSpeed: 0.45, elev: [-0.12, 0.33],
-    reload: 5, aimTime: 2, disp: 0.36,
-    ammo: { AP: { dmg: 250, pen: 200, speed: 300 }, HE: { dmg: 340, pen: 50, speed: 220, splash: 6.5 } },
-  },
-  heavy: {
-    name: 'Bastion heavy', team: 1, paint: 'enemy', hp: 1700,
-    dims: { L: 7.3, W: 3.65, H: 1.85, trackW: 0.66, wheelR: 0.4, wheels: 6, ufp: 34, tl: 3.3, tw: 2.9, th: 1.0, tx: -0.1, turret: 'round', gunLen: 5.2, gunR: 0.12 },
-    armor: { ufp: 160, lfp: 90, belly: 25, roof: 30, rear: 60, side: 90, track: 30, tfront: 250, tside: 150, trear: 80, troof: 40, mantlet: 260 },
-    maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, yaw: 0.62, view: 330, camo: 0.12, camoMove: 0.5, turretSpeed: 0.6, elevSpeed: 0.35, elev: [-0.1, 0.3],
-    reload: 7, aimTime: 2.4, disp: 0.38,
-    ammo: { AP: { dmg: 360, pen: 245, speed: 290 }, HE: { dmg: 480, pen: 65, speed: 210, splash: 8 } },
-  },
-};
+import { SPECS } from './nations.js';
+export { SPECS };
 
 const TURRETS = {
   casemate: [[-0.55, -0.5], [0.42, -0.5], [0.55, -0.38], [0.55, 0.38], [0.42, 0.5], [-0.55, 0.5]],
   wedge: [[-0.62, -0.42], [0.18, -0.52], [0.62, -0.12], [0.5, 0], [0.62, 0.12], [0.18, 0.52], [-0.62, 0.42]],
   box: [[-0.5, -0.42], [0.32, -0.45], [0.5, -0.22], [0.5, 0.22], [0.32, 0.45], [-0.5, 0.42]],
   round: [[-0.5, -0.33], [-0.15, -0.5], [0.3, -0.45], [0.5, -0.17], [0.5, 0.17], [0.3, 0.45], [-0.15, 0.5], [-0.5, 0.33]],
+  // Soviet low dome, US cast turret with a rear bustle, German flat-faced slab
+  dome: Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return [Math.cos(a) * (Math.cos(a) > 0 ? 0.5 : 0.46), Math.sin(a) * 0.48]; }),
+  cast: [[-0.56, -0.34], [-0.32, -0.5], [0.12, -0.5], [0.4, -0.38], [0.52, -0.14], [0.52, 0.14], [0.4, 0.38], [0.12, 0.5], [-0.32, 0.5], [-0.56, 0.34]],
+  slab: [[-0.55, -0.5], [0.44, -0.5], [0.52, -0.43], [0.52, 0.43], [0.44, 0.5], [-0.55, 0.5]],
 };
+const BEVEL = { round: [0.14, 0.12, 4], cast: [0.15, 0.13, 4], dome: [0.24, 0.2, 5] };
 
 // ---------------------------------------------------------------- textures and materials
-function camo(colors, seed) {
+function camo(colors, seed, pattern = 'blotch') {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');
@@ -64,16 +26,42 @@ function camo(colors, seed) {
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   g.fillStyle = colors[0];
   g.fillRect(0, 0, 256, 256);
-  for (const col of colors.slice(1)) {
-    g.fillStyle = col;
-    for (let i = 0; i < 9; i++) {
-      const x = r() * 256, y = r() * 256, rad = 14 + r() * 30;
-      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
-        g.beginPath();
-        for (let k = 0; k < 9; k++) { const a = (k / 9) * 6.283, rr = rad * (0.55 + r() * 0.6); g[k ? 'lineTo' : 'moveTo'](x + ox + Math.cos(a) * rr * 1.5, y + oy + Math.sin(a) * rr); }
-        g.fill();
+  const wrap = (fn) => { for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) fn(ox, oy); };
+  const blob = (x, y, rad, sx, pts = 9) => wrap((ox, oy) => {
+    g.beginPath();
+    for (let k = 0; k < pts; k++) { const a = (k / pts) * 6.283, rr = rad * (0.55 + r() * 0.6); g[k ? 'lineTo' : 'moveTo'](x + ox + Math.cos(a) * rr * sx, y + oy + Math.sin(a) * rr); }
+    g.fill();
+  });
+  if (pattern === 'soviet') {
+    // mostly solid paint with a few large, soft-edged patches
+    g.filter = 'blur(6px)';
+    g.fillStyle = colors[1]; for (let i = 0; i < 5; i++) blob(r() * 256, r() * 256, 30 + r() * 30, 1.6, 12);
+    g.fillStyle = colors[2]; for (let i = 0; i < 4; i++) blob(r() * 256, r() * 256, 18 + r() * 20, 1.4, 10);
+    g.filter = 'none';
+  } else if (pattern === 'bands') {
+    // wide wavy diagonal bands
+    for (const [col, n] of [[colors[1], 3], [colors[2], 3]]) {
+      g.fillStyle = col;
+      for (let i = 0; i < n; i++) {
+        const y0 = r() * 256, w = 14 + r() * 18, ph = r() * 6;
+        wrap((ox, oy) => {
+          g.beginPath();
+          for (let x = -20; x <= 276; x += 12) g.lineTo(x + ox, y0 + oy + x * 0.45 + Math.sin(x / 30 + ph) * 12);
+          for (let x = 276; x >= -20; x -= 12) g.lineTo(x + ox, y0 + oy + x * 0.45 + w + Math.sin(x / 26 + ph) * 10);
+          g.fill();
+        });
       }
     }
+  } else if (pattern === 'ambush') {
+    // hard-edged three-tone stripes with "ambush" dots of the base colour
+    for (const col of colors.slice(1)) { g.fillStyle = col; for (let i = 0; i < 7; i++) blob(r() * 256, r() * 256, 12 + r() * 20, 2.6, 7); }
+    g.fillStyle = colors[0];
+    for (let i = 0; i < 160; i++) { const x = r() * 256, y = r() * 256; g.beginPath(); g.arc(x, y, 1.5 + r() * 2, 0, 6.283); g.fill(); }
+  } else if (pattern === 'night') {
+    // black with a charcoal digital pattern
+    for (let i = 0; i < 420; i++) { g.fillStyle = colors[1 + (i % 2)]; const sz = 8 * (1 + Math.floor(r() * 3)); g.fillRect(Math.floor(r() * 32) * 8, Math.floor(r() * 32) * 8, sz, 8 * (1 + Math.floor(r() * 2))); }
+  } else {
+    for (const col of colors.slice(1)) { g.fillStyle = col; for (let i = 0; i < 9; i++) blob(r() * 256, r() * 256, 14 + r() * 30, 1.5); }
   }
   for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.08})`; g.fillRect(r() * 256, r() * 256, 2, 2); }
   const t = new THREE.CanvasTexture(c);
@@ -121,6 +109,9 @@ function materials() {
     mark: new THREE.MeshStandardMaterial({ color: 0x8a1c14, emissive: 0x5a0a04, roughness: 0.7 }),
     markAlly: new THREE.MeshStandardMaterial({ color: 0x2f7a2a, emissive: 0x1a5a10, roughness: 0.7 }),
     wreck: new THREE.MeshStandardMaterial({ color: 0x1a1714, roughness: 1, metalness: 0.1 }),
+    eye: new THREE.MeshStandardMaterial({ color: 0xff2a10, emissive: 0xff1a00, emissiveIntensity: 4, roughness: 0.4 }),
+    dragon: new THREE.MeshStandardMaterial({ color: 0x2a2622, metalness: 0.85, roughness: 0.32, vertexColors: true }),
+    wing: new THREE.MeshStandardMaterial({ color: 0x5a0d0a, emissive: 0x2a0402, metalness: 0.3, roughness: 0.6, side: THREE.DoubleSide, vertexColors: true }),
     proxy: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, visible: false }),
     trackTex,
   };
@@ -144,17 +135,63 @@ const cylZ = (r, len, seg = 18) => new THREE.CylinderGeometry(r, r, len, seg).ro
 
 // ---------------------------------------------------------------- model with armour proxies
 const PAINTS = {};
-function paintFor(theme, team) {
-  const key = `${theme?.key || 'valley'}:${team}`;
+function paintFor(theme, spec) {
+  const tk = theme?.key || 'valley', key = `${tk}:${spec.nation}`;
   if (PAINTS[key]) return PAINTS[key];
-  const M = materials();
-  if (!theme) return team === 0 ? M.nato : M.enemy;
-  const cols = team === 0 ? theme.paint.ally : theme.paint.enemy;
-  return (PAINTS[key] = new THREE.MeshStandardMaterial({ map: camo(cols, team === 0 ? 11 : 29), roughness: 0.8, metalness: 0.2, vertexColors: true }));
+  const C = spec.camoScheme, seed = { ussr: 11, usa: 29, germany: 47, reward: 71 }[spec.nation] || 5;
+  const night = spec.nation === 'reward';
+  return (PAINTS[key] = new THREE.MeshStandardMaterial({ map: camo(C[tk] || C.valley, seed, C.pattern), roughness: night ? 0.55 : 0.8, metalness: night ? 0.45 : 0.2, vertexColors: true }));
 }
+
+/** Decorative dragon perched on the reward tank's turret (no armour, purely visual). */
+function addDragon(add, M, parent, at, scale) {
+  const g = new THREE.Group();
+  g.position.set(...at); g.scale.setScalar(scale);
+  parent.add(g);
+  // body: tapering chain from the curled tail to the raised neck
+  const path = new THREE.CatmullRomCurve3([[-0.95, 0.04, 0.32], [-0.8, 0.03, 0.05], [-0.55, 0.06, -0.12], [-0.3, 0.1, -0.05], [-0.05, 0.16, 0], [0.15, 0.24, 0], [0.28, 0.42, 0], [0.36, 0.56, 0]].map((p) => new THREE.Vector3(...p)));
+  for (let i = 0; i <= 34; i++) {
+    const t = i / 34, p = path.getPoint(t);
+    const r = t < 0.55 ? 0.018 + 0.1 * (t / 0.55) ** 1.4 : t < 0.7 ? 0.118 : 0.118 - 0.05 * ((t - 0.7) / 0.3);
+    add(new THREE.SphereGeometry(r, 9, 7), M.dragon, g, [p.x, p.y, p.z], false);
+    if (i % 3 === 0 && t > 0.2 && t < 0.92) { // spinal spikes
+      const sp = add(new THREE.ConeGeometry(r * 0.35, r * 1.1, 4), M.dragon, g, [p.x, p.y + r * 1.1, p.z], false);
+      sp.rotation.z = 0.5;
+    }
+  }
+  // head: snout, jaw, horns and glowing eyes
+  const h = new THREE.Group(); h.position.set(0.4, 0.6, 0); h.rotation.z = -0.25; g.add(h);
+  add(new THREE.BoxGeometry(0.2, 0.1, 0.12), M.dragon, h, [0.04, 0, 0], false);
+  add(new THREE.ConeGeometry(0.06, 0.2, 6).rotateZ(-Math.PI / 2), M.dragon, h, [0.22, -0.01, 0], false);
+  const jaw = add(new THREE.BoxGeometry(0.22, 0.03, 0.09), M.dragon, h, [0.12, -0.07, 0], false); jaw.rotation.z = -0.25;
+  for (const sz of [-1, 1]) {
+    const horn = add(new THREE.ConeGeometry(0.025, 0.2, 5), M.dragon, h, [-0.08, 0.08, sz * 0.045], false);
+    horn.rotation.set(sz * 0.3, 0, 1.1);
+    add(new THREE.SphereGeometry(0.022, 8, 6), M.eye, h, [0.1, 0.035, sz * 0.055], false);
+  }
+  // wings: ribbed membranes raised and swept back
+  for (const sz of [-1, 1]) {
+    const w = new THREE.Group(); w.position.set(0.02, 0.24, sz * 0.09); w.rotation.set(sz * -0.85, 0, 0.35); g.add(w);
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0); sh.lineTo(0.08, 0.62); sh.quadraticCurveTo(-0.08, 0.5, -0.2, 0.52); sh.quadraticCurveTo(-0.25, 0.36, -0.42, 0.38); sh.quadraticCurveTo(-0.42, 0.2, -0.55, 0.16); sh.lineTo(0, 0);
+    const mem = new THREE.ShapeGeometry(sh);
+    add(mem, M.wing, w, null, false);
+    for (const [x, y] of [[0.08, 0.62], [-0.2, 0.52], [-0.42, 0.38], [-0.55, 0.16]]) {
+      const len = Math.hypot(x, y), bone = add(new THREE.CylinderGeometry(0.008, 0.016, len, 5), M.dragon, w, [x / 2, y / 2, 0], false);
+      bone.rotation.z = -Math.atan2(x, y);
+    }
+  }
+  // legs gripping the turret roof
+  for (const [x, z] of [[0.08, 0.08], [0.08, -0.08], [-0.38, 0.09], [-0.38, -0.09]]) {
+    const leg = add(new THREE.CylinderGeometry(0.02, 0.03, 0.16, 6), M.dragon, g, [x, 0.06, z], false); leg.rotation.x = z > 0 ? -0.3 : 0.3;
+    add(new THREE.BoxGeometry(0.07, 0.02, 0.05), M.dragon, g, [x + 0.02, -0.01, z * 1.25], false);
+  }
+  return g;
+}
+
 function buildModel(spec, team, theme) {
   const M = materials(), d = spec.dims, A = spec.armor;
-  const paint = paintFor(theme, team);
+  const paint = paintFor(theme, spec);
   const markMat = team === 0 ? M.markAlly : M.mark;
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
@@ -189,28 +226,39 @@ function buildModel(spec, team, theme) {
   const P = [[-L / 2 + 0.25, 0.42], [L / 2 - 0.55, 0.42], [L / 2, noseY], [L / 2 - run, H], [-L / 2 + 0.12, H], [-L / 2, H - 0.32]];
   const zones = ['belly', 'lfp', 'ufp', 'roof', 'rear', 'rear'];
   const shape = new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y)));
-  const hull = new THREE.ExtrudeGeometry(shape, { depth: hz * 2, bevelEnabled: false });
+  // Soviet "pike nose": the front plates fold back into a V seen from above, so frontal hits strike them at an angle
+  const pikeFrom = L / 2 - run - 0.15, pikeK = d.pike ? 0.32 : 0;
+  const pk = (x, z) => (x >= pikeFrom ? x - pikeK * Math.abs(z) : x);
+  const pikeGeo = (g) => { if (!pikeK) return g; const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, pk(p.getX(i), p.getZ(i))); g.computeVertexNormals(); return g; };
+  const hull = new THREE.ExtrudeGeometry(shape, { depth: hz * 2, bevelEnabled: false, steps: 2 });
   hull.translate(0, 0, -hz);
-  add(hull, paint, body);
+  add(pikeGeo(hull), paint, body);
   P.forEach((a, i) => {
     const b = P[(i + 1) % P.length];
-    proxy(quad([a[0], a[1], -hz], [b[0], b[1], -hz], [b[0], b[1], hz], [a[0], a[1], hz]), zones[i], body);
+    for (const [z0, z1] of [[-hz, 0], [0, hz]]) proxy(pikeGeo(quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1])), zones[i], body);
   });
-  for (const s of [-1, 1]) { const g = new THREE.ShapeGeometry(shape); g.translate(0, 0, s * hz); proxy(g, 'side', body); }
+  for (const s of [-1, 1]) { const g = new THREE.ShapeGeometry(shape); g.translate(0, 0, s * hz); proxy(pikeGeo(g), 'side', body); }
   // deck details
   for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(0.1, 0.04, hz * 1.1), M.dark, body, [-L / 2 + 0.45 + i * 0.2, H + 0.02, 0]);
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.12, 0.12, 0.2), M.glass, body, [L / 2 - run * 0.15, noseY + (H - noseY) * 0.15 + 0.08, s * hz * 0.82]);
+  const lampX = (z) => pk(L / 2 - run * 0.15, z);
+  if (spec.reward) {
+    // glowing red "eyes" on the glacis
+    for (const s of [-1, 1]) {
+      const e = add(new THREE.BoxGeometry(0.08, 0.06, 0.42), M.eye, body, [L / 2 - run * 0.3 + 0.02, noseY + (H - noseY) * 0.3 + 0.04, s * hz * 0.5], false);
+      e.rotation.set(s * 0.22, 0, Math.atan2(H - noseY, run));
+    }
+  } else for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.12, 0.12, 0.2), M.glass, body, [lampX(s * hz * 0.82), noseY + (H - noseY) * 0.15 + 0.08, s * hz * 0.82]);
 
   for (const sg of [-1, 1]) {
     add(new THREE.BoxGeometry(L * 0.22, 0.22, 0.26), M.dark, body, [-L * 0.18, H + 0.11, sg * (hz - 0.18)]);       // stowage bin
     add(new THREE.TorusGeometry(0.16, 0.025, 6, 12), M.steel, body, [-L * 0.33, H - 0.15, sg * (hz + 0.01)], false); // tow cable loop
     add(new THREE.CylinderGeometry(0.02, 0.02, L * 0.42, 5).rotateZ(Math.PI / 2), M.steel, body, [0, H - 0.12, sg * (hz + 0.012)], false);
-    add(new THREE.BoxGeometry(0.16, 0.12, 0.12), M.steel, body, [L / 2 + 0.02, 0.5, sg * hz * 0.55], false);          // tow hook
-    add(new THREE.BoxGeometry(0.04, 0.2, 0.26), M.steel, body, [L / 2 - run * 0.15 + 0.1, noseY + (H - noseY) * 0.15 + 0.1, sg * hz * 0.82], false); // light guard
+    add(new THREE.BoxGeometry(0.16, 0.12, 0.12), M.steel, body, [pk(L / 2 + 0.02, sg * hz * 0.55), 0.5, sg * hz * 0.55], false);          // tow hook
+    if (!spec.reward) add(new THREE.BoxGeometry(0.04, 0.2, 0.26), M.steel, body, [lampX(sg * hz * 0.82) + 0.1, noseY + (H - noseY) * 0.15 + 0.1, sg * hz * 0.82], false); // light guard
   }
   if (spec.dims.turret !== 'wedge') {
     for (const sg of [-1, 1]) add(new THREE.CylinderGeometry(0.09, 0.11, 0.42, 10).rotateZ(Math.PI / 2), M.dark, body, [-L / 2 - 0.12, H - 0.42, sg * hz * 0.5]);
-    for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.3, 0.1, 0.5), M.steel, body, [L / 2 - run * 0.55, noseY + (H - noseY) * 0.55 + 0.05, (k - 1) * 0.55], false); // spare track links
+    for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.3, 0.1, 0.5), M.steel, body, [pk(L / 2 - run * 0.55, (k - 1) * 0.55) - (d.pike ? 0.12 : 0), noseY + (H - noseY) * 0.55 + 0.05, (k - 1) * 0.55], false); // spare track links
   }
 
   // Running gear: stadium track loops, wheels, sprocket, idler
@@ -262,7 +310,8 @@ function buildModel(spec, team, theme) {
     add(new THREE.BoxGeometry(0.45, 0.04, tw + 0.08), paint, body, [-L / 2 + 0.15, H - 0.38, zc]);
     // segmented side skirts
     const segs = Math.max(4, Math.round((L * 0.86) / 1.05)), sl = (L * 0.86) / segs;
-    for (let k = 0; k < segs; k++) add(new THREE.BoxGeometry(sl - 0.04, 0.36, 0.05), paint, body, [-L * 0.43 + 0.1 + sl * (k + 0.5), 2 * R - 0.07, s * (d.W / 2 + 0.02)]);
+    const skH = d.skirts ? 0.62 : 0.36;
+    for (let k = 0; k < segs; k++) add(new THREE.BoxGeometry(sl - 0.04, skH, d.skirts ? 0.07 : 0.05), paint, body, [-L * 0.43 + 0.1 + sl * (k + 0.5), 2 * R - 0.07 - (skH - 0.36) / 2 + 0.04, s * (d.W / 2 + 0.03)]);
     proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', body, true).position.set((tx0 + tx1) / 2, R, zc);
   });
 
@@ -275,8 +324,8 @@ function buildModel(spec, team, theme) {
   if (casemate) { housing.position.set(d.tx, H, 0); body.add(housing); }
   const poly = TURRETS[d.turret].map(([x, z]) => [x * d.tl, z * d.tw]);
   const tShape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const cast = d.turret === 'round';
-  const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th, bevelEnabled: true, bevelThickness: cast ? 0.14 : 0.05, bevelSize: cast ? 0.12 : 0.05, bevelSegments: cast ? 4 : 1, curveSegments: 6 });
+  const bv = BEVEL[d.turret] || [0.05, 0.05, 1];
+  const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th, bevelEnabled: true, bevelThickness: bv[0], bevelSize: bv[1], bevelSegments: bv[2], curveSegments: 6 });
   tGeo.rotateX(-Math.PI / 2);
   add(tGeo, paint, housing);
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
@@ -305,7 +354,7 @@ function buildModel(spec, team, theme) {
   const mg = new THREE.Group(); mg.position.set(-d.tl * 0.15, d.th + 0.26, d.tw * 0.04); housing.add(mg);
   add(new THREE.BoxGeometry(0.34, 0.1, 0.1), M.dark, mg, [0.1, 0, 0]);
   add(cylX(0.022, 0.022, 0.75, 6), M.steel, mg, [0.62, 0.02, 0], false);
-  if (d.turret !== 'round' && !casemate) for (const sg of [-1, 1]) for (let k = 0; k < 4; k++) {
+  if (!['round', 'dome', 'cast'].includes(d.turret) && !casemate) for (const sg of [-1, 1]) for (let k = 0; k < 4; k++) {
     const tube = add(new THREE.CylinderGeometry(0.045, 0.045, 0.24, 8), M.dark, housing, [front - d.tl * 0.38 - k * 0.11, d.th * 0.75, sg * (d.tw * 0.5 + 0.02)]);
     tube.rotation.set(sg * 0.7, 0, -0.45);
   }
@@ -316,7 +365,8 @@ function buildModel(spec, team, theme) {
       add(new THREE.BoxGeometry(w, h, dd), M.dark, housing, [x, y, z]);
     add(new THREE.BoxGeometry(0.5, d.th * 0.3, bw * 0.7), M.dark, housing, [bx + 0.3, d.th * 0.2, 0]); // stowed kit
   }
-  if (spec.key === 'light' || d.gunR < 0.07) add(new THREE.BoxGeometry(0.42, 0.05, 0.42), paint, housing, [d.tl * 0.05, d.th + 0.22, -d.tw * 0.22]).rotation.x = -0.9;
+  if (spec.reward) addDragon(add, M, housing, [-d.tl * 0.16, d.th + 0.02, d.tw * 0.04], 1.3);
+  if (spec.cls === 'light' || d.gunR < 0.07) add(new THREE.BoxGeometry(0.42, 0.05, 0.42), paint, housing, [d.tl * 0.05, d.th + 0.22, -d.tw * 0.22]).rotation.x = -0.9;
   const ant = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-d.tl * 0.45, d.th, d.tw * 0.3), new THREE.Vector3(-d.tl * 0.5, d.th + 1.8, d.tw * 0.3)]), new THREE.LineBasicMaterial({ color: 0x222222 }));
   housing.add(ant);
 
@@ -391,7 +441,6 @@ const G = 9.81;
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9], 5: [1.08, 1.05] }; // [speed factor, traction]
 const ICE = [0.92, 0.42]; // frozen river: fast but slippery
-const MASS = { light: 32, medium: 46, player: 62, td: 55, heavy: 70 }; // tonnes
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
 
 export class Vehicle {
@@ -424,7 +473,9 @@ export class Vehicle {
     this.ammo = 'AP';
     this.input = { throttle: 0, steer: 0, aim: null };
     this.radius = this.spec.dims.L * 0.46;
-    this.mass = MASS[specKey] || 50;
+    this.cls = this.spec.cls;
+    this.mass = this.spec.mass || 50;
+    this.spLeft = this.spec.ammo.SP?.count || 0;
     this.climb = 0.95 + 0.6 * (this.mass / 70);              // tallest obstacle the tank can crawl over (m)
     this.diag = Math.hypot(this.spec.dims.L / 2, this.spec.dims.W / 2);
     this.recoil = 9;
@@ -519,7 +570,7 @@ export class Vehicle {
     this.gun.rotation.z = this.gunPitch;
 
     // --- dispersion: blooms with movement/turret rotation, shrinks while holding still
-    const target = s.disp * (1 + 0.11 * Math.abs(this.speed) + 1.1 * Math.abs(this.turretRate) + 0.6 * Math.abs(this.yawRate));
+    const target = s.disp * (1 + (s.bloom || 1) * (0.11 * Math.abs(this.speed) + 1.1 * Math.abs(this.turretRate) + 0.6 * Math.abs(this.yawRate)));
     if (target > this.dispersion) this.dispersion += (target - this.dispersion) * Math.min(1, dt * 10);
     else this.dispersion += (target - this.dispersion) * (1 - Math.exp((-dt * 2.3) / s.aimTime));
     if (this.reloadLeft > 0) this.reloadLeft = Math.max(0, this.reloadLeft - dt);
@@ -635,7 +686,9 @@ export class Vehicle {
   /** Returns a shell launch (origin + velocity) with dispersion applied, or null while reloading. */
   fire() {
     if (!this.alive || this.reloadLeft > 0) return null;
+    if (this.ammo === 'SP' && this.spLeft <= 0) this.ammo = 'AP';
     const am = this.spec.ammo[this.ammo];
+    if (this.ammo === 'SP') this.spLeft--;
     const { origin, dir } = this.muzzleRay();
     const a = Math.atan(this.dispersion / 100) * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
     const u = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
