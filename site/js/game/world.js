@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addHedgehogs, addRoadside, addClouds, propMaterials } from './props.js';
+import { waterNormals } from './textures.js';
 
 export const MAP = 420;          // metres, square
 const N = 168;                   // terrain grid cells per side
@@ -44,6 +46,11 @@ export class World {
     const noise = makeNoise(rng);
     const fbm = (x, y, o) => { let s = 0, a = 1, f = 1, n = 0; for (let i = 0; i < o; i++) { s += a * noise(x * f, y * f); n += a; a *= 0.5; f *= 2.03; } return s / n; };
     this.fbm = fbm;
+    this.noise = noise;
+    // Dirt road from base to base through the flag
+    const ctrl = [[0, 175], [14, 120], [-12, 70], [6, 25], [CAP.x, CAP.y], [-10, -45], [12, -95], [0, -160]];
+    const curve = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+    this.road = curve.getSpacedPoints(220).map((v) => [v.x, v.z]);
 
     // Height field
     const S = N + 1;
@@ -81,6 +88,7 @@ export class World {
       else if (y < this.water + 0.8) t = 1;
       else if (n.y < 0.76) t = 3;
       else if (fbm(x * 0.03 + 9, z * 0.03 - 4, 2) > 0.22) t = 4;
+      if (t !== 2 && this.roadDist(x, z) < 3.4) t = 5;
       type[iz * S + ix] = t;
     }
     this.type = type;
@@ -92,6 +100,19 @@ export class World {
     this.blockers = [];   // meshes that stop shells and line of sight
     this.buildProps(quality);
     this.buildMinimap();
+  }
+
+  roadDist(x, z) {
+    let best = Infinity;
+    const r = this.road;
+    for (let i = 1; i < r.length; i++) {
+      const [ax, az] = r[i - 1], [bx, bz] = r[i];
+      if (Math.abs(x - ax) > 30 && Math.abs(x - bx) > 30) continue;
+      if (Math.abs(z - az) > 30 && Math.abs(z - bz) > 30) continue;
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    return best;
   }
 
   // ---- sampling
@@ -159,6 +180,7 @@ export class World {
         case 4: c.copy(C.dry[0]).lerp(C.dry[1], v); break;
         case 1: c.copy(C.mud).lerp(C.grass[0], v * 0.3); break;
         case 2: c.copy(C.bed); break;
+        case 5: c.set('#7d6a4b').lerp(C.mud, 0.25 + 0.3 * v); break;
         default: c.copy(C.rock[0]).lerp(C.rock[1], v);
       }
       c.multiplyScalar(0.85 + 0.3 * v);
@@ -183,9 +205,12 @@ export class World {
   }
 
   buildWater() {
+    this.waterNormal = waterNormals();
+    this.waterNormal.repeat.set(MAP / 14, MAP / 14);
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP, MAP).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x2b4650, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.78 }),
+      new THREE.MeshStandardMaterial({ color: 0x22404a, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.86,
+        normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.3 }),
     );
     m.position.y = this.water;
     m.receiveShadow = true;
@@ -212,96 +237,82 @@ export class World {
 
   buildProps(quality) {
     const rng = this.rng;
+    this.houses = [];
+    const nearHouse = (x, z, pad) => this.houses.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + pad);
     const okSpot = (x, z, clear = 26) => {
       if (Math.abs(x) > MAP / 2 - 40 || Math.abs(z) > MAP / 2 - 40) return false;
       if (Math.hypot(x - SPAWN_PLAYER.x, z - SPAWN_PLAYER.y) < clear || Math.hypot(x - SPAWN_ENEMY.x, z - SPAWN_ENEMY.y) < clear) return false;
       if (Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 8) return false;
+      if (this.roadDist(x, z) < 6 || nearHouse(x, z, 4)) return false;
       const t = this.groundAt(x, z);
       return t !== 2 && t !== 1;
     };
 
-    // Rocks
-    const rockGeo = new THREE.IcosahedronGeometry(1, 1);
-    const rp = rockGeo.attributes.position;
-    for (let i = 0; i < rp.count; i++) { const k = 0.75 + rng() * 0.5; rp.setXYZ(i, rp.getX(i) * k, rp.getY(i) * k, rp.getZ(i) * k); }
-    rockGeo.computeVertexNormals();
-    const nRocks = 70;
-    const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.92, flatShading: true }), nRocks);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    let placed = 0;
-    for (let tries = 0; placed < nRocks && tries < 2000; tries++) {
-      const x = (rng() - 0.5) * MAP, z = (rng() - 0.5) * MAP;
-      if (!okSpot(x, z)) continue;
-      const sc = 1.3 + rng() * rng() * 4.2;
-      s.set(sc * (0.8 + rng() * 0.6), sc * (0.55 + rng() * 0.5), sc * (0.8 + rng() * 0.6));
-      q.setFromEuler(new THREE.Euler(rng() * 0.6, rng() * 6.28, rng() * 0.6));
-      p.set(x, this.heightAt(x, z) + s.y * 0.25, z);
-      rocks.setMatrixAt(placed++, m4.compose(p, q, s));
-      this.colliders.push({ x, z, r: Math.max(s.x, s.z) * 0.85, kind: 'rock' });
+    // Village: ruined houses lining the road, plus a few isolated ruins
+    const along = [[0.18, 1], [0.24, -1], [0.3, 1], [0.62, -1], [0.68, 1], [0.74, -1], [0.82, 1]];
+    for (const [f, side] of along) {
+      const i = Math.floor(f * (this.road.length - 2)) + 1;
+      const [ax, az] = this.road[i - 1], [bx, bz] = this.road[i];
+      const len = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / len, nz = (bx - ax) / len;
+      const x = bx + nx * side * 14, z = bz + nz * side * 14;
+      if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
+      this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.75));
     }
-    rocks.count = placed;
-    rocks.castShadow = rocks.receiveShadow = true;
-    this.scene.add(rocks);
-    this.blockers.push(rocks);
+    for (let k = 0, tries = 0; k < 4 && tries < 300; tries++) {
+      const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
+      if (!okSpot(x, z, 45) || this.normalAt(x, z).y < 0.93) continue;
+      k++;
+      this.houses.push(addHouse(this, x, z, rng() * Math.PI, true));
+    }
 
-    // Forest: instanced trunks and foliage, knockable
-    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 3.2, 6).translate(0, 1.6, 0);
-    const leafGeo = new THREE.ConeGeometry(1.7, 5.2, 7).translate(0, 5.2, 0);
-    const nTrees = Math.round(260 * quality);
-    this.trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 1 }), nTrees);
-    this.leaves = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ color: 0x33452a, roughness: 0.95, flatShading: true }), nTrees);
+    addRocks(this, okSpot, Math.round(34 * (0.7 + 0.3 * quality)));
+
+    // Forest: pines and broadleaf trees, instanced per species and knockable
+    const species = treeSpecies(rng), M = propMaterials();
+    const nTrees = Math.round(240 * quality);
+    const lists = [[], []];
     this.trees = [];
-    for (let tries = 0; this.trees.length < nTrees && tries < 6000; tries++) {
+    for (let tries = 0; this.trees.length < nTrees && tries < 8000; tries++) {
       const x = (rng() - 0.5) * MAP, z = (rng() - 0.5) * MAP;
-      if (!okSpot(x, z, 30) || this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < 0.05) continue;
-      const t = { x, z, y: this.heightAt(x, z) - 0.2, s: 0.75 + rng() * 0.6, rot: rng() * 6.28, fallen: false, fall: 0, axis: new THREE.Vector3(1, 0, 0) };
-      t.i = this.trees.length;
+      if (!okSpot(x, z, 30) || this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < 0.02) continue;
+      const sp = this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1;
+      const t = { x, z, y: this.heightAt(x, z) - 0.25, s: 0.75 + rng() * 0.55, rot: rng() * 6.28, fallen: false, fall: 0, axis: new THREE.Vector3(1, 0, 0), sp, i: lists[sp].length };
+      lists[sp].push(t);
       this.trees.push(t);
-      this.setTreeMatrix(t);
-      const col = new THREE.Color().setHSL(0.24 + rng() * 0.06, 0.32, 0.18 + rng() * 0.1);
-      this.leaves.setColorAt(t.i, col);
       this.colliders.push({ x, z, r: 0.55 * t.s, kind: 'tree', ref: t });
     }
-    this.trunks.count = this.leaves.count = this.trees.length;
-    for (const im of [this.trunks, this.leaves]) { im.castShadow = true; im.receiveShadow = true; this.scene.add(im); }
+    this.treeMeshes = species.map((spc, k) => {
+      const n = Math.max(1, lists[k].length);
+      const trunk = new THREE.InstancedMesh(spc.trunk, M.trunk, n), crown = new THREE.InstancedMesh(spc.crown, M[spc.crownMat], n);
+      const col = new THREE.Color();
+      lists[k].forEach((t, i) => { col.setHSL(0.25 + (rng() - 0.5) * 0.06, 0.35, 0.72 + rng() * 0.22, THREE.SRGBColorSpace); crown.setColorAt(i, col); });
+      trunk.count = crown.count = lists[k].length;
+      for (const im of [trunk, crown]) { im.castShadow = im.receiveShadow = true; this.scene.add(im); }
+      return { trunk, crown };
+    });
+    this.trees.forEach((t) => this.setTreeMatrix(t));
 
-    // Ruined walls / houses for cover
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x8b8274, roughness: 0.95 });
-    const brickMat = new THREE.MeshStandardMaterial({ color: 0x7b5a45, roughness: 0.95 });
-    for (let k = 0, tries = 0; k < 13 && tries < 400; tries++) {
-      const cx = (rng() - 0.5) * (MAP - 120), cz = (rng() - 0.5) * (MAP - 140);
-      if (!okSpot(cx, cz, 40)) continue;
-      if (this.normalAt(cx, cz).y < 0.9) continue;
-      k++;
-      const yaw = rng() * Math.PI;
-      const walls = rng() < 0.5 ? [[0, 0, 0], [0, 0, Math.PI / 2]] : [[0, 0, 0], [8, 0, 0], [4, -4, Math.PI / 2]];
-      for (const [ox, oz, ry] of walls) {
-        const len = 7 + rng() * 6, ht = 2.4 + rng() * 2.2;
-        const wx = cx + Math.cos(yaw) * ox - Math.sin(yaw) * oz, wz = cz + Math.sin(yaw) * ox + Math.cos(yaw) * oz;
-        const m = new THREE.Mesh(new THREE.BoxGeometry(len, ht, 0.8), rng() < 0.5 ? wallMat : brickMat);
-        m.position.set(wx, this.heightAt(wx, wz) + ht / 2 - 0.4, wz);
-        m.rotation.y = yaw + ry;
-        m.castShadow = m.receiveShadow = true;
-        this.scene.add(m);
-        this.blockers.push(m);
-        // broken top
-        const chunk = new THREE.Mesh(new THREE.BoxGeometry(len * 0.4, 1, 0.8), m.material);
-        chunk.position.set((rng() - 0.5) * len * 0.4, ht / 2 + 0.45, 0);
-        chunk.rotation.z = (rng() - 0.5) * 0.3;
-        m.add(chunk);
-        const dir = new THREE.Vector2(Math.cos(-(yaw + ry)), Math.sin(-(yaw + ry)));
-        for (let u = -len / 2 + 0.8; u <= len / 2 - 0.8; u += 1.4) this.colliders.push({ x: wx + dir.x * u, z: wz + dir.y * u, r: 0.9, kind: 'wall' });
-      }
+    // Defensive positions at the flag and obstacles across the field
+    for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
+    const hog = [];
+    for (let tries = 0; hog.length < 22 && tries < 600; tries++) {
+      const a = rng() * 6.283, d = CAP_R + 14 + rng() * 70, x = CAP.x + Math.cos(a) * d, z = CAP.y + Math.sin(a) * d;
+      if (okSpot(x, z, 40)) hog.push([x, z, rng() * 3]);
     }
+    addHedgehogs(this, hog);
+    addRoadside(this, this.road);
+    addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3);
+    this.clouds = addClouds(this.scene, rng);
   }
 
   setTreeMatrix(t) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, t.rot, 0));
     if (t.fall > 0) q.premultiply(new THREE.Quaternion().setFromAxisAngle(t.axis, t.fall * 1.45));
     m.compose(new THREE.Vector3(t.x, t.y, t.z), q, new THREE.Vector3(t.s, t.s, t.s));
-    this.trunks.setMatrixAt(t.i, m);
-    this.leaves.setMatrixAt(t.i, m);
-    this.trunks.instanceMatrix.needsUpdate = this.leaves.instanceMatrix.needsUpdate = true;
+    const tm = this.treeMeshes[t.sp];
+    tm.trunk.setMatrixAt(t.i, m);
+    tm.crown.setMatrixAt(t.i, m);
+    tm.trunk.instanceMatrix.needsUpdate = tm.crown.instanceMatrix.needsUpdate = true;
   }
   knockTree(t, dirX, dirZ) {
     if (t.fallen) return;
@@ -311,6 +322,9 @@ export class World {
     t.fall = 0.001;
   }
   update(dt) {
+    this.waterNormal.offset.x += dt * 0.012;
+    this.waterNormal.offset.y += dt * 0.007;
+    for (const c of this.clouds) { c.position.x += dt * 2.5; if (c.position.x > 600) c.position.x = -600; }
     for (const t of this.trees) if (t.fallen && t.fall < 1) { t.fall = Math.min(1, t.fall + dt * (0.6 + t.fall * 2.2)); this.setTreeMatrix(t); }
   }
 
@@ -318,7 +332,7 @@ export class World {
     const size = 200, c = document.createElement('canvas');
     c.width = c.height = size;
     const g = c.getContext('2d'), img = g.createImageData(size, size);
-    const cols = { 0: [74, 88, 44], 4: [118, 110, 70], 1: [70, 58, 40], 2: [44, 70, 80], 3: [96, 92, 84] };
+    const cols = { 0: [74, 88, 44], 4: [118, 110, 70], 1: [70, 58, 40], 2: [44, 70, 80], 3: [96, 92, 84], 5: [140, 120, 86] };
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const wx = -MAP / 2 + (x / size) * MAP, wz = -MAP / 2 + (y / size) * MAP;
       const base = cols[this.groundAt(wx, wz)], sh = 0.75 + this.normalAt(wx, wz).x * 0.6 + (this.heightAt(wx, wz) - this.water) * 0.006;

@@ -9,7 +9,8 @@ It is a static site with no build step or server: the browser talks to the Warga
   - **Controls:** WASD (ZQSD on AZERTY, auto-detected, remappable in ⚙ Controls) drives with responsive, linear steering, the mouse aims a fully rotating turret with real gun elevation/depression limits, click fires, 1 and 2 switch between AP and HE, Shift or the scroll wheel toggles sniper zoom, Esc pauses. Phones get a joystick, drag-to-aim, and FIRE/SCOPE buttons.
   - **Armour:** every tank is built from armour plates. Upper and lower front plates, sides, rear, roof, the turret faces and the gun mantlet each have their own thickness, and the tracks act as spaced armour. Penetration uses the impact angle (effective thickness, ricochets above 70°). HE barely penetrates but its blast damages tanks behind cover.
   - **Driving physics:** acceleration, braking and slopes; mud and water slow you; you slide on steep side-slopes; the suspension pitches and rolls. Wheels and tracks visibly turn, you leave track marks, and you can knock trees down.
-  - **Map:** generated terrain with hills, a fordable river, forests, rocks and ruined walls. Light, medium and heavy AI tanks scout, fight, capture and defend.
+  - **Map:** generated terrain with hills, a fordable river with rippling reflective water, a dirt road with fences and telegraph wires, a ruined village (plastered and brick houses with collapsed tiled roofs, beams and rubble), sculpted mossy boulders, pine and broadleaf forests, bushes, grass, sandbag positions, anti-tank hedgehogs and drifting clouds.
+  - **Tanks:** procedural models with road wheels, toothed sprockets, segmented skirts, stowage, smoke launchers, cupola periscopes, roof MGs, muzzle brakes, mud weathering and contact shadows. Parts are merged per material to keep draw calls low. Light, medium and heavy AI tanks scout, fight, capture and defend.
   - **Feedback:** the aiming circle widens while you move and tightens as you hold still, and the reticle colour predicts penetration. There's a battle timer, capture bar, team rosters, a minimap, health bars, hit messages, muzzle flash, smoke, tracers, sparks, explosions, burning wrecks with turrets thrown off, and synthesized sound.
 - **Commander search**: EU / NA / ASIA, live autocomplete, keyboard navigation and recent players.
 - **3D main battle tank**: a modern MBT built in Three.js with camouflage, shadows and reflections. The turret follows your aim; click or tap to fire (recoil, muzzle flash, smoke, tracer, camera shake and a synthesized cannon sound), drag to rotate.
@@ -62,7 +63,8 @@ site/
   js/armory.js    tankopedia list and vehicle pages
   js/tank3d.js    Three.js battle tank with firing effects (loading screens)
   js/game/        mini game: world.js (terrain, props), vehicle.js (models, armour, track physics),
-                  fx.js (particles, decals), audio.js (synth sounds), game.js (flow, input, AI, combat, HUD)
+                  props.js + textures.js (village, rocks, vegetation, procedural textures),
+                  fx.js (particles, decals), audio.js (synth sounds), controls.js, game.js (flow, input, AI, combat, HUD)
   vendor/         three.js r160 (MIT) and its post-processing addons
 ```
 

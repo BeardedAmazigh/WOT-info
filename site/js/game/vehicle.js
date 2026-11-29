@@ -71,23 +71,42 @@ function camo(colors, seed) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+let SHADOW = null;
+function contactShadowMat() {
+  if (SHADOW) return SHADOW;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(0,0,0,0.6)'); grd.addColorStop(0.6, 'rgba(0,0,0,0.35)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  SHADOW = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  return SHADOW;
+}
+
 let MATS = null;
 function materials() {
   if (MATS) return MATS;
   const track = document.createElement('canvas');
-  track.width = 64; track.height = 16;
+  track.width = 128; track.height = 32;
   const g = track.getContext('2d');
-  g.fillStyle = '#1b1b19'; g.fillRect(0, 0, 64, 16);
-  for (let i = 0; i < 4; i++) { g.fillStyle = '#3d3c37'; g.fillRect(i * 16 + 2, 0, 7, 16); }
+  g.fillStyle = '#161614'; g.fillRect(0, 0, 128, 32);
+  for (let i = 0; i < 4; i++) {
+    const x = i * 32;
+    const grd = g.createLinearGradient(x, 0, x + 24, 0);
+    grd.addColorStop(0, '#2c2b27'); grd.addColorStop(0.5, '#4a4842'); grd.addColorStop(1, '#262521');
+    g.fillStyle = grd; g.fillRect(x + 3, 2, 22, 28);
+    g.fillStyle = '#5a564c'; g.fillRect(x + 11, 12, 6, 8);        // guide horn
+    g.fillStyle = 'rgba(90,70,45,0.45)'; g.fillRect(x + 3, 24, 22, 6); // caked mud
+  }
   const trackTex = new THREE.CanvasTexture(track);
   trackTex.wrapS = trackTex.wrapT = THREE.RepeatWrapping;
   trackTex.repeat.set(1 / 1.2, 1);
   MATS = {
-    nato: new THREE.MeshStandardMaterial({ map: camo(['#4a5636', '#5b4a32', '#20241a'], 11), roughness: 0.8, metalness: 0.2 }),
-    enemy: new THREE.MeshStandardMaterial({ map: camo(['#6b675c', '#4b4840', '#857c66'], 29), roughness: 0.8, metalness: 0.2 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x1d1f1a, roughness: 0.9, metalness: 0.25 }),
-    steel: new THREE.MeshStandardMaterial({ color: 0x46493f, roughness: 0.5, metalness: 0.75 }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x131313, roughness: 1 }),
+    nato: new THREE.MeshStandardMaterial({ map: camo(['#4a5636', '#5b4a32', '#20241a'], 11), roughness: 0.8, metalness: 0.2, vertexColors: true }),
+    enemy: new THREE.MeshStandardMaterial({ map: camo(['#6b675c', '#4b4840', '#857c66'], 29), roughness: 0.8, metalness: 0.2, vertexColors: true }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x1d1f1a, roughness: 0.9, metalness: 0.25, vertexColors: true }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x55584d, roughness: 0.5, metalness: 0.75, vertexColors: true }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x1a1a18, roughness: 1, vertexColors: true }),
     glass: new THREE.MeshStandardMaterial({ color: 0x06141a, emissive: 0x1f9fbf, emissiveIntensity: 0.8 }),
     mark: new THREE.MeshStandardMaterial({ color: 0x8a1c14, emissive: 0x5a0a04, roughness: 0.7 }),
     markAlly: new THREE.MeshStandardMaterial({ color: 0x2f7a2a, emissive: 0x1a5a10, roughness: 0.7 }),
@@ -163,6 +182,18 @@ function buildModel(spec, team) {
   for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(0.1, 0.04, hz * 1.1), M.dark, body, [-L / 2 + 0.45 + i * 0.2, H + 0.02, 0]);
   for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.12, 0.12, 0.2), M.glass, body, [L / 2 - run * 0.15, noseY + (H - noseY) * 0.15 + 0.08, s * hz * 0.82]);
 
+  for (const sg of [-1, 1]) {
+    add(new THREE.BoxGeometry(L * 0.22, 0.22, 0.26), M.dark, body, [-L * 0.18, H + 0.11, sg * (hz - 0.18)]);       // stowage bin
+    add(new THREE.TorusGeometry(0.16, 0.025, 6, 12), M.steel, body, [-L * 0.33, H - 0.15, sg * (hz + 0.01)], false); // tow cable loop
+    add(new THREE.CylinderGeometry(0.02, 0.02, L * 0.42, 5).rotateZ(Math.PI / 2), M.steel, body, [0, H - 0.12, sg * (hz + 0.012)], false);
+    add(new THREE.BoxGeometry(0.16, 0.12, 0.12), M.steel, body, [L / 2 + 0.02, 0.5, sg * hz * 0.55], false);          // tow hook
+    add(new THREE.BoxGeometry(0.04, 0.2, 0.26), M.steel, body, [L / 2 - run * 0.15 + 0.1, noseY + (H - noseY) * 0.15 + 0.1, sg * hz * 0.82], false); // light guard
+  }
+  if (spec.dims.turret !== 'wedge') {
+    for (const sg of [-1, 1]) add(new THREE.CylinderGeometry(0.09, 0.11, 0.42, 10).rotateZ(Math.PI / 2), M.dark, body, [-L / 2 - 0.12, H - 0.42, sg * hz * 0.5]);
+    for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.3, 0.1, 0.5), M.steel, body, [L / 2 - run * 0.55, noseY + (H - noseY) * 0.55 + 0.05, (k - 1) * 0.55], false); // spare track links
+  }
+
   // Running gear: stadium track loops, wheels, sprocket, idler
   const tw = d.trackW, R = d.wheelR + 0.1;
   const tx0 = -L / 2 + R + 0.05, tx1 = L / 2 - R - 0.25;
@@ -182,20 +213,37 @@ function buildModel(spec, team) {
     const tg = new THREE.ExtrudeGeometry(outer, { depth: tw, bevelEnabled: false, curveSegments: 10 });
     const zc = s * (d.W / 2 - tw / 2);
     tg.translate(0, 0, zc - tw / 2);
-    const tm = new THREE.MeshStandardMaterial({ map: M.trackTex.clone(), roughness: 0.95, metalness: 0.3 });
+    const tm = new THREE.MeshStandardMaterial({ map: M.trackTex.clone(), roughness: 0.95, metalness: 0.3, vertexColors: true });
     tm.map.needsUpdate = true;
     tracks.push(tm);
     add(tg, tm, body, null, false);
     const n = d.wheels, span = tx1 - tx0;
     for (let i = 0; i < n; i++) {
-      const w = add(cylZ(d.wheelR, tw * 0.8), M.rubber, body, [tx0 + (span * (i + 0.5)) / n, d.wheelR + 0.04, zc], false);
-      add(cylZ(d.wheelR * 0.55, tw * 0.84, 8), paint, w, null);
-      wheels[side].push(w);
+      const wx = tx0 + (span * (i + 0.5)) / n, wy = d.wheelR + 0.04;
+      for (const off of [-tw * 0.22, tw * 0.22]) {
+        add(cylZ(d.wheelR, tw * 0.3, 20), M.rubber, body, [wx, wy, zc + off], false);
+        add(cylZ(d.wheelR * 0.78, tw * 0.33, 16), paint, body, [wx, wy, zc + off]);
+      }
+      add(cylZ(d.wheelR * 0.28, tw * 0.9, 8), M.steel, body, [wx, wy, zc], false);
     }
-    wheels[side].push(add(cylZ(R - 0.02, tw * 0.8, 10), M.steel, body, [tx0, R, zc], false));
-    wheels[side].push(add(cylZ(R - 0.05, tw * 0.8, 14), M.steel, body, [tx1, R, zc], false));
-    // skirts and spaced-armour proxy covering the running gear
-    add(new THREE.BoxGeometry(L * 0.86, 0.34, 0.05), paint, body, [0.1, 2 * R - 0.06, s * (d.W / 2 + 0.02)]);
+    // drive sprocket with teeth (rear) and idler (front)
+    const gear = new THREE.Shape(), teeth = 11, ro = R - 0.01, ri = R - 0.09;
+    for (let k = 0; k <= teeth * 2; k++) { const a = (k / (teeth * 2)) * Math.PI * 2, r = k % 2 ? ri : ro; k ? gear.lineTo(Math.cos(a) * r, Math.sin(a) * r) : gear.moveTo(r, 0); }
+    for (const off of [-tw * 0.3, tw * 0.3]) {
+      const gg = new THREE.ExtrudeGeometry(gear, { depth: 0.08, bevelEnabled: false });
+      gg.translate(0, 0, -0.04);
+      add(gg, M.steel, body, [tx0, R, zc + off], false);
+    }
+    add(cylZ(R * 0.55, tw * 0.75, 12), paint, body, [tx0, R, zc]);
+    add(cylZ(R - 0.06, tw * 0.7, 18), M.steel, body, [tx1, R, zc], false);
+    add(cylZ(R * 0.4, tw * 0.75, 10), paint, body, [tx1, R, zc]);
+    for (let k = 1; k <= 3; k++) add(cylZ(0.09, tw * 0.5, 8), M.steel, body, [tx0 + (span * k) / 4, 2 * R - 0.14, zc], false);
+    // fenders front and rear
+    add(new THREE.BoxGeometry(0.7, 0.04, tw + 0.08), paint, body, [L / 2 - 0.28, noseY + 0.02, zc]).rotation.z = -0.35;
+    add(new THREE.BoxGeometry(0.45, 0.04, tw + 0.08), paint, body, [-L / 2 + 0.15, H - 0.38, zc]);
+    // segmented side skirts
+    const segs = Math.max(4, Math.round((L * 0.86) / 1.05)), sl = (L * 0.86) / segs;
+    for (let k = 0; k < segs; k++) add(new THREE.BoxGeometry(sl - 0.04, 0.36, 0.05), paint, body, [-L * 0.43 + 0.1 + sl * (k + 0.5), 2 * R - 0.07, s * (d.W / 2 + 0.02)]);
     proxy(new THREE.BoxGeometry(span + 2 * R, 2 * R, tw), 'track', body, true).position.set((tx0 + tx1) / 2, R, zc);
   });
 
@@ -205,7 +253,8 @@ function buildModel(spec, team) {
   body.add(turret);
   const poly = TURRETS[d.turret].map(([x, z]) => [x * d.tl, z * d.tw]);
   const tShape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 1 });
+  const cast = d.turret === 'round';
+  const tGeo = new THREE.ExtrudeGeometry(tShape, { depth: d.th, bevelEnabled: true, bevelThickness: cast ? 0.14 : 0.05, bevelSize: cast ? 0.12 : 0.05, bevelSegments: cast ? 4 : 1, curveSegments: 6 });
   tGeo.rotateX(-Math.PI / 2);
   add(tGeo, paint, turret);
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
@@ -228,6 +277,22 @@ function buildModel(spec, team) {
   add(new THREE.BoxGeometry(0.1, 0.08, 0.18), M.glass, cup, [0.2, 0.02, 0]);
   add(new THREE.BoxGeometry(0.36, 0.22, 0.3), paint, turret, [d.tl * 0.2, d.th + 0.08, d.tw * 0.28]);
   for (const sgn of [-1, 1]) add(new THREE.BoxGeometry(d.tl * 0.5, 0.08, 0.03), markMat, turret, [-d.tl * 0.1, d.th * 0.6, sgn * (d.tw * 0.5 + 0.02)]);
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; add(new THREE.BoxGeometry(0.07, 0.07, 0.09), M.glass, cup, [Math.cos(a) * 0.23, 0.07, Math.sin(a) * 0.23], false); }
+  const mg = new THREE.Group(); mg.position.set(-d.tl * 0.15, d.th + 0.26, d.tw * 0.04); turret.add(mg);
+  add(new THREE.BoxGeometry(0.34, 0.1, 0.1), M.dark, mg, [0.1, 0, 0]);
+  add(cylX(0.022, 0.022, 0.75, 6), M.steel, mg, [0.62, 0.02, 0], false);
+  if (d.turret !== 'round') for (const sg of [-1, 1]) for (let k = 0; k < 4; k++) {
+    const tube = add(new THREE.CylinderGeometry(0.045, 0.045, 0.24, 8), M.dark, turret, [front - d.tl * 0.38 - k * 0.11, d.th * 0.75, sg * (d.tw * 0.5 + 0.02)]);
+    tube.rotation.set(sg * 0.7, 0, -0.45);
+  }
+  if (d.turret !== 'round') {
+    const bx = Math.min(...poly.map((p) => p[0])) - 0.3, bw = d.tw * 0.8;
+    for (const [x, y, z, w, h, dd] of [[bx, d.th * 0.5, 0, 0.05, 0.05, bw], [bx, d.th * 0.05, 0, 0.05, 0.05, bw], [bx + 0.3, d.th * 0.05, bw / 2, 0.6, 0.05, 0.05], [bx + 0.3, d.th * 0.05, -bw / 2, 0.6, 0.05, 0.05],
+      [bx + 0.3, d.th * 0.5, bw / 2, 0.6, 0.05, 0.05], [bx + 0.3, d.th * 0.5, -bw / 2, 0.6, 0.05, 0.05], [bx, d.th * 0.27, bw / 2, 0.05, d.th * 0.45, 0.05], [bx, d.th * 0.27, -bw / 2, 0.05, d.th * 0.45, 0.05]])
+      add(new THREE.BoxGeometry(w, h, dd), M.dark, turret, [x, y, z]);
+    add(new THREE.BoxGeometry(0.5, d.th * 0.3, bw * 0.7), M.enemy === paint ? M.dark : M.dark, turret, [bx + 0.3, d.th * 0.2, 0]); // stowed kit
+  }
+  if (spec.key === 'light' || d.gunR < 0.07) add(new THREE.BoxGeometry(0.42, 0.05, 0.42), paint, turret, [d.tl * 0.05, d.th + 0.22, -d.tw * 0.22]).rotation.x = -0.9;
   const ant = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-d.tl * 0.45, d.th, d.tw * 0.3), new THREE.Vector3(-d.tl * 0.5, d.th + 1.8, d.tw * 0.3)]), new THREE.LineBasicMaterial({ color: 0x222222 }));
   turret.add(ant);
 
@@ -241,17 +306,27 @@ function buildModel(spec, team) {
   add(cylX(gr * 1.2, gr * 1.3, gl * 0.32), paint, barrel, [gl * 0.16, 0, 0], false);
   add(cylX(gr * 1.6, gr * 1.6, gl * 0.1, 18), paint, barrel, [gl * 0.38, 0, 0], false);
   add(cylX(gr, gr * 1.1, gl * 0.58), paint, barrel, [gl * 0.72, 0, 0], false);
-  add(cylX(gr * 1.15, gr * 1.15, gl * 0.05), M.steel, barrel, [gl * 0.995, 0, 0], false);
+  if (d.turret === 'wedge') add(cylX(gr * 1.15, gr * 1.15, gl * 0.05), M.steel, barrel, [gl * 0.995, 0, 0], false);
+  else {
+    add(new THREE.BoxGeometry(gr * 3.2, gr * 2.4, gr * 2.6), M.dark, barrel, [gl - gr * 0.6, 0, 0]);
+    for (const sg of [-1, 1]) add(new THREE.BoxGeometry(gr * 0.6, gr * 2.2, gr * 3.2), M.dark, barrel, [gl - gr * 1.1 + sg * gr * 0.9, 0, 0]);
+  }
   const muzzle = new THREE.Object3D();
   muzzle.position.set(gl + 0.05, 0, 0);
   barrel.add(muzzle);
 
+  // Soft contact shadow so the tank sits on the ground
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.25, d.W * 1.35).rotateX(-Math.PI / 2), contactShadowMat());
+  blob.position.y = 0.06;
+  blob.renderOrder = 2;
+  root.add(blob);
+
   // Fewer draw calls: merge the static parts of each moving group by material.
-  const merged = [...mergeGroup(barrel, []), ...mergeGroup(turret, [gun]), ...mergeGroup(body, [turret])];
+  const merged = [...mergeGroup(barrel, [], H + d.th * 0.45), ...mergeGroup(turret, [gun], H), ...mergeGroup(body, [turret], 0)];
   return { root, body, turret, gun, barrel, muzzle, proxies, visuals: merged, tracks, wheels, paint };
 }
 
-function mergeGroup(group, keep) {
+function mergeGroup(group, keep, yOff = 0) {
   group.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
   const buckets = new Map(), victims = [];
@@ -263,6 +338,13 @@ function mergeGroup(group, keep) {
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const p = g.attributes.position, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i) + yOff, h = Math.sin(p.getX(i) * 3.1 + p.getZ(i) * 2.3) * 0.08;
+      const k = Math.min(1, Math.max(0, (y - 0.15) / 1.1 + h));      // 0 = muddy bottom, 1 = clean
+      col[i * 3] = 0.62 + 0.38 * k; col[i * 3 + 1] = 0.55 + 0.45 * k; col[i * 3 + 2] = 0.45 + 0.55 * k;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (!buckets.has(o.material)) buckets.set(o.material, []);
     buckets.get(o.material).push(g);
     victims.push(o);
@@ -281,7 +363,7 @@ function mergeGroup(group, keep) {
 
 // ---------------------------------------------------------------- vehicle simulation
 const G = 9.81;
-const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9] }; // [speed factor, traction]
+const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85, 0.9], 5: [1.08, 1.05] }; // [speed factor, traction]
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
 
 export class Vehicle {
