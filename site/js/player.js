@@ -233,7 +233,7 @@ function garage(el, p) {
         [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((t) => `<button class="pill ${g.tier === t ? 'on' : ''}" style="--c:var(--amber)" data-tier="${t}">${roman(t)}</button>`).join('')}</div>
       <div class="pills" id="gtype"><button class="pill ${!g.type ? 'on' : ''}" data-type="">All classes</button>${
         Object.entries(CLASSES).map(([k, c]) => `<button class="pill ${g.type === k ? 'on' : ''}" style="--c:${c.color}" data-type="${k}">${c.short}</button>`).join('')}</div>
-      <div class="pills" id="gsort">${Object.entries(SORTS).map(([k, [l]]) => `<button class="pill ${g.sort === k ? 'on' : ''}" style="--c:var(--violet)" data-sort="${k}">↓ ${l}</button>`).join('')}</div>
+      <div class="pills" id="gsort">${Object.entries(SORTS).filter(([k]) => k !== 'recent' || p.tanks.some((t) => t.lastBattle)).map(([k, [l]]) => `<button class="pill ${g.sort === k ? 'on' : ''}" style="--c:var(--violet)" data-sort="${k}">↓ ${l}</button>`).join('')}</div>
     </div>
     <div class="count" id="gcount"></div>
     <div class="vwrap"><div class="vhead" id="ghead">

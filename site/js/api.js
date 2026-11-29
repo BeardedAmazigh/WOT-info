@@ -61,7 +61,14 @@ async function call(region, path, params = {}, signal) {
   }
   if (json.status !== 'ok') {
     const code = json.error?.message || '';
-    throw new ApiError(FRIENDLY[code] || `API error: ${code || 'unknown'}`, code);
+    // If Wargaming rejects one of the requested fields, ask again for the full record instead of failing.
+    if (code === 'INVALID_FIELDS' && params.fields) {
+      console.warn(`Wargaming rejected fields for ${path}:`, json.error?.value || params.fields);
+      const { fields, ...rest } = params;
+      return call(region, path, rest, signal);
+    }
+    const detail = json.error?.field ? ` (${json.error.field}${json.error.value ? ': ' + json.error.value : ''})` : '';
+    throw new ApiError((FRIENDLY[code] || `API error: ${code || 'unknown'}`) + detail, code);
   }
   return json.data;
 }
