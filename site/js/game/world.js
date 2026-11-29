@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { terrainLayers, terrainMaterial } from './phtex.js';
-import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
+import { MODELS, modelsFor, loadModel } from './models.js';
+import { boxUV, addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
 import { waterNormals } from './textures.js';
 import { THEMES } from './themes.js';
 
@@ -41,6 +42,8 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 
 // ---------------------------------------------------------------- world
 export class World {
+  static blockerMat = new THREE.MeshBasicMaterial({ visible: false });
+  static fallbackMat = new THREE.MeshStandardMaterial({ color: 0x8a8070, roughness: 0.95 });
   constructor(scene, { seed = 7, quality = 1, theme = 'valley' } = {}) {
     this.theme = THEMES[theme] || THEMES.valley;
     const T = this.theme;
@@ -263,10 +266,69 @@ export class World {
     this.scene.add(this.sky);
   }
 
+  /**
+   * Put a scenery model in the world: collisions and shell/sight blockers are created now from the manifest,
+   * the mesh is added when it has loaded (or a plain box if it can't be loaded).
+   */
+  placeModel(name, x, z, yaw) {
+    const M = MODELS[name], [w, h, d] = M.size, c = Math.cos(yaw), s = Math.sin(yaw);
+    const local = (u, v) => [x + u * c + v * s, z - u * s + v * c];
+    // buildings stand level on a stone foundation that fills the slope below them; vehicles and props just settle
+    let lo = Infinity, hi = -Infinity;
+    for (const [u, v] of [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2], [0, 0]]) { const hh = this.heightAt(...local(u, v)); lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
+    const building = M.kind === 'house' || M.kind === 'ruin';
+    const y = building ? (hi - lo < 3 ? hi - 0.2 : (lo + hi) / 2) : (lo + hi) / 2 - 0.1;
+    if (building && y - lo > 0.1) {
+      const ph = y - lo + 0.5, plinth = new THREE.Mesh(boxUV(new THREE.BoxGeometry(w * 0.98, ph, d * 0.98), 0.6), propMaterials(this.theme).stone);
+      plinth.position.set(x, y - ph / 2 + 0.05, z); plinth.rotation.y = yaw;
+      plinth.castShadow = plinth.receiveShadow = true;
+      plinth.updateMatrixWorld(true);
+      this.scene.add(plinth);
+      this.blockers.push(plinth);
+    }
+    // collision: buildings and trucks are solid walls of circles along their outline; small wrecks and props can be crushed / climbed
+    const climb = M.kind === 'prop' ? Math.min(1.1, h) : name === 'wreck_car' || name === 'burned_cars' ? 1.25 : undefined;
+    if (climb !== undefined) {
+      const n = Math.max(1, Math.round(Math.max(w, d) / 2.2));
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? 0 : (i / (n - 1) - 0.5) * (Math.max(w, d) - Math.min(w, d));
+        const [cx, cz] = w >= d ? local(t, 0) : local(0, t);
+        this.colliders.push({ x: cx, z: cz, r: Math.min(w, d) * 0.4, rb: Math.min(w, d) * 0.6, h: climb, kind: 'bags' });
+      }
+    } else {
+      const iw = w * 0.92, id = d * 0.92;
+      for (let u = -iw / 2; u <= iw / 2 + 1e-3; u += 1.2) for (const v of [-id / 2, id / 2]) { const [cx, cz] = local(u, v); this.colliders.push({ x: cx, z: cz, r: 0.75, kind: 'wall' }); }
+      for (let v = -id / 2 + 1.2; v < id / 2; v += 1.2) for (const u of [-iw / 2, iw / 2]) { const [cx, cz] = local(u, v); this.colliders.push({ x: cx, z: cz, r: 0.75, kind: 'wall' }); }
+    }
+    // invisible box that stops shells and blocks line of sight (ruins are lower and leakier)
+    const bh = h * (M.kind === 'ruin' ? 0.55 : M.kind === 'house' ? 0.85 : 0.75);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, bh, d * 0.9), World.blockerMat);
+    box.position.set(x, y + bh / 2, z); box.rotation.y = yaw;
+    box.updateMatrixWorld(true);
+    this.scene.add(box);
+    this.blockers.push(box);
+    loadModel(name).then((src) => {
+      if (this.disposed) return;
+      if (!src) { box.material = World.fallbackMat; box.castShadow = box.receiveShadow = true; return; }
+      const o = src.clone(true);
+      o.position.set(x, y, z); o.rotation.y = yaw;
+      this.scene.add(o);
+    });
+    return { x, z, r: Math.hypot(w, d) / 2, model: name };
+  }
+
   buildProps(quality) {
     const rng = this.rng;
     this.houses = [];
-    const nearHouse = (x, z, pad) => this.houses.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + pad);
+    this.modelPool = Object.fromEntries(['house', 'ruin', 'wreck', 'prop'].map((k) => [k, modelsFor(this.theme.key, k)]));
+    // deal models like cards: every model in a pool appears before any repeats
+    const deck = {};
+    this.nextModel = (kind) => {
+      if (!deck[kind]?.length) { deck[kind] = this.modelPool[kind].slice(); for (let i = deck[kind].length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [deck[kind][i], deck[kind][j]] = [deck[kind][j], deck[kind][i]]; } }
+      return deck[kind].pop();
+    };
+    this.scenery = [];
+    const nearHouse = (x, z, pad) => this.houses.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + pad) || this.scenery.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + pad);
     const okSpot = (x, z, clear = 26) => {
       if (Math.abs(x) > MAP / 2 - 40 || Math.abs(z) > MAP / 2 - 40) return false;
       if (Math.hypot(x - SPAWN_PLAYER.x, z - SPAWN_PLAYER.y) < clear || Math.hypot(x - SPAWN_ENEMY.x, z - SPAWN_ENEMY.y) < clear) return false;
@@ -284,13 +346,34 @@ export class World {
       const len = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / len, nz = (bx - ax) / len;
       const x = bx + nx * side * 14, z = bz + nz * side * 14;
       if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
-      this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.75, this.theme.house));
+      const yaw = Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2;
+      // mostly intact buildings along the road, some ruins; falls back to the procedural house if no model fits
+      const kind = this.houses.length % 4 === 2 && this.modelPool.ruin.length ? 'ruin' : 'house';
+      if (this.modelPool[kind].length) this.houses.push(this.placeModel(this.nextModel(kind), x, z, yaw + (rng() < 0.5 ? Math.PI : 0)));
+      else this.houses.push(addHouse(this, x, z, yaw, rng() < 0.75, this.theme.house));
     }
     for (let k = 0, tries = 0; k < 4 && tries < 300; tries++) {
       const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
       if (!okSpot(x, z, 45) || this.normalAt(x, z).y < 0.93) continue;
       k++;
-      this.houses.push(addHouse(this, x, z, rng() * Math.PI, true, this.theme.house));
+      const kind = k % 2 === 1 && this.modelPool.ruin.length ? 'ruin' : 'house';
+      if (this.modelPool[kind].length) this.houses.push(this.placeModel(this.nextModel(kind), x, z, rng() * Math.PI * 2));
+      else this.houses.push(addHouse(this, x, z, rng() * Math.PI, true, this.theme.house));
+    }
+    // battlefield wrecks along the road and out in the fields; farm props next to houses
+    for (let k = 0, tries = 0; k < 10 && tries < 600 && this.modelPool.wreck.length; tries++) {
+      const onRoad = k < 6, i = 2 + Math.floor(rng() * (this.road.length - 4));
+      const [rx, rz] = this.road[i], a = rng() * Math.PI * 2;
+      const x = onRoad ? rx + Math.cos(a) * (7 + rng() * 6) : (rng() - 0.5) * (MAP - 140), z = onRoad ? rz + Math.sin(a) * (7 + rng() * 6) : (rng() - 0.5) * (MAP - 140);
+      if (!okSpot(x, z, 40) && !(onRoad && this.groundAt(x, z) !== 2 && Math.hypot(x - CAP.x, z - CAP.y) > CAP_R + 8 && !nearHouse(x, z, 3))) continue;
+      k++;
+      this.scenery.push(this.placeModel(this.nextModel('wreck'), x, z, rng() * Math.PI * 2));
+    }
+    if (this.modelPool.prop.length) for (const h of this.houses.slice()) {
+      if (rng() < 0.45) continue;
+      const a = rng() * Math.PI * 2, x = h.x + Math.cos(a) * (h.r + 3), z = h.z + Math.sin(a) * (h.r + 3);
+      if (this.groundAt(x, z) === 2 || this.roadDist(x, z) < 5) continue;
+      this.scenery.push(this.placeModel(this.nextModel('prop'), x, z, rng() * Math.PI * 2));
     }
 
     addRocks(this, okSpot, Math.round(120 * (0.7 + 0.3 * quality)));

@@ -936,3 +936,10 @@ html.g-playing, html.g-playing body { overflow: hidden; }
   .g-nblurb { display: none; }
   .g-pcard .g-pbar, .g-pcard .g-lockmap { display: none; }
 }
+
+/* credits page */
+.credits-card { max-width: 860px; margin: 24px auto; padding: 24px 28px; }
+.credits-card h1 { margin: 0 0 8px; }
+.credits-card h3 { margin: 22px 0 6px; font-family: var(--head); letter-spacing: 1px; text-transform: uppercase; color: var(--pri); }
+.credit-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.credit-list a, .credits-card p a, .foot a { color: var(--pri); }

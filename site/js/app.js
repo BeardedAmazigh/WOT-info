@@ -100,7 +100,7 @@ function renderLanding() {
         <div id="recent"></div>
       </section>
     </main>
-    <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM · Game textures: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0)</footer>`;
+    <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM · Game textures: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0) · 3D scenery from Sketchfab artists (CC BY) · <a href="#/credits">Full credits</a></footer>`;
 
   import('./game/game.js').then(({ mountGame }) => {
     const stage = $('#stage');
@@ -231,6 +231,28 @@ async function showPlayer(region, id, tab, force) {
 
 const currentTab = () => location.hash.split('/')[3] || 'overview';
 
+// ---------------------------------------------------------------- credits
+async function renderCredits(el) {
+  const { default: M } = await import('../models/manifest.js');
+  const seen = new Set(), rows = [];
+  for (const m of Object.values(M.models)) {
+    const c = m.credit;
+    if (!c?.title || seen.has(c.url)) continue;
+    seen.add(c.url);
+    rows.push(`<li><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a> by <b>${esc(c.author)}</b> · ${esc(c.license)}</li>`);
+  }
+  el.innerHTML = `<section class="card credits-card">
+      <h1 class="stencil">Credits</h1>
+      <h3>3D scenery (mini game)</h3>
+      <p class="muted">Models from <a href="https://sketchfab.com" target="_blank" rel="noopener">Sketchfab</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Creative Commons Attribution 4.0</a>. They were resized, re-centred and compressed for the web; otherwise unchanged.</p>
+      <ul class="credit-list">${rows.join('')}</ul>
+      <h3>Textures</h3>
+      <p class="muted">Terrain, rock and building textures from <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0).</p>
+      <h3>Data</h3>
+      <p class="muted">Player and vehicle data from the Wargaming public API. WN8 expected values by XVM. Fan project, not affiliated with Wargaming.net.</p>
+    </section>`;
+}
+
 // ---------------------------------------------------------------- router
 function route() {
   cleanup();
@@ -238,7 +260,11 @@ function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const [region, id, tab] = parts;
   document.title = 'Tank Intel';
-  if (region === 'armory') {
+  if (region === 'credits') {
+    app.innerHTML = topbar(`<a class="brand" href="#/">${logo} <span>TANK<b>INTEL</b></span></a><div class="spacer"></div>`) + '<main class="shell credits" id="credits"><p class="muted">Loading credits…</p></main>';
+    $('#keyBtn')?.addEventListener('click', openSettings);
+    renderCredits($('#credits'));
+  } else if (region === 'armory') {
     app.innerHTML = topbar(`<a class="brand" href="#/">${logo} <span>TANK<b>INTEL</b></span></a><div class="spacer"></div>`) + '<main class="shell armory" id="armory"></main>';
     $('#keyBtn')?.addEventListener('click', openSettings);
     const mountStage = (el) => el && mountTankInto(el, { compact: true });
