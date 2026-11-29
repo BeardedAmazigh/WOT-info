@@ -19,12 +19,18 @@ It is a static site with no build step or server: the browser talks to the Warga
 
 WN8 uses the community expected-value table from XVM. The deploy workflow downloads it into `site/data/` weekly.
 
-## Wargaming application ID
-Create a free application at <https://developers.wargaming.net/applications/> with type **Mobile**
-(Server-type IDs are IP-restricted and won't work from browsers). Then do either of these:
-- Paste it in the app via the key icon. It is stored only in that browser.
-- Add a repository secret `WG_APP_ID`. The deploy workflow writes it into `site/config.js`, so visitors don't need their own.
-  The ID is visible to anyone who opens the site, which is normal for client-side apps.
+## Wargaming application ID (kept secret)
+The site never contains the key. A small Cloudflare Worker (`worker/worker.js`) holds it as an encrypted
+secret, adds it to a short allow-list of read-only API calls and returns the results to the site.
+
+1. Create a free account at <https://dash.cloudflare.com> → **Workers & Pages** → **Create** → **Create Worker**,
+   name it `tank-intel-api` → **Deploy**.
+2. **Edit code**, replace everything with the contents of `worker/worker.js` → **Deploy**.
+3. **Settings → Variables and Secrets → Add**: type **Secret**, name `WG_APP_ID`, value = your application ID → **Deploy**.
+4. Put the Worker URL (e.g. `https://tank-intel-api.<you>.workers.dev`) in `API_PROXY` in `site/config.js` and push.
+
+The Worker only answers requests from `https://beardedamazigh.github.io` (and `localhost:8080`); change that with an
+`ALLOWED_ORIGINS` variable. Without a proxy, visitors can still paste their own application ID via the key icon.
 
 ## Run locally
 Serve the `site/` folder with any static server (ES modules don't load from `file://`):

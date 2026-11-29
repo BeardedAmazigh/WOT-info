@@ -1,4 +1,7 @@
-// Optional: bake a default Wargaming application_id into the site.
-// Leave empty to let each visitor paste their own key (stored in their browser only).
-// The GitHub Pages workflow fills this in from the WG_APP_ID repository secret if it is set.
-export const DEFAULT_APP_ID = "4edaf52a2e75a0e5be9a3ac83871f124";
+// URL of the Tank Intel API proxy (a Cloudflare Worker that holds the Wargaming key server-side).
+// Example: "https://tank-intel-api.yourname.workers.dev". When set, the browser never sees the key.
+// When empty, visitors can paste their own application ID in the settings dialog instead.
+export const API_PROXY = "";
+
+// Deprecated: putting a key here exposes it to every visitor. Use API_PROXY instead.
+export const DEFAULT_APP_ID = "";

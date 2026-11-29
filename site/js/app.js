@@ -1,5 +1,5 @@
 import { $, $$, esc, store } from './util.js';
-import { REGIONS, getAppId, setAppId, searchPlayers, recents, addRecent, loadProfile } from './api.js';
+import { REGIONS, getAppId, setAppId, hasAccess, usesProxy, searchPlayers, recents, addRecent, loadProfile } from './api.js';
 import { startBackground, initTilt, hydrate } from './fx.js';
 import { renderPlayer, renderLoading, renderError } from './player.js';
 import { ICON, logo } from './icons.js';
@@ -60,7 +60,7 @@ export function openSettings() {
 
 function topbar(inner) {
   return `<header class="topbar"><div class="inner">${inner}
-    <button class="icon-btn ${getAppId() ? '' : 'warn'}" id="keyBtn" title="API key settings" aria-label="API key settings">${ICON.key}</button>
+    ${usesProxy() ? '' : `<button class="icon-btn ${getAppId() ? '' : 'warn'}" id="keyBtn" title="API key settings" aria-label="API key settings">${ICON.key}</button>`}
   </div></header>`;
 }
 
@@ -129,7 +129,7 @@ function renderLanding() {
       if (term.length) showMsg('<span class="faint">Keep typing… (3+ characters)</span>');
       return;
     }
-    if (!getAppId()) { showMsg('Add your Wargaming application ID first. <a href="#" id="openKey" style="text-decoration:underline">Open settings</a>'); $('#openKey').onclick = (e) => { e.preventDefault(); openSettings(); }; return; }
+    if (!hasAccess()) { showMsg('Add your Wargaming application ID first. <a href="#" id="openKey" style="text-decoration:underline">Open settings</a>'); $('#openKey').onclick = (e) => { e.preventDefault(); openSettings(); }; return; }
     sb.classList.add('busy');
     timer = setTimeout(async () => {
       ctrl = new AbortController();
@@ -161,7 +161,7 @@ function renderLanding() {
   });
   drawRecents();
   if (matchMedia('(pointer:fine)').matches) q.focus();
-  if (!getAppId()) showMsg('<span style="color:var(--amber)">Tap the key icon to add your Wargaming application ID.</span>');
+  if (!hasAccess()) showMsg('<span style="color:var(--amber)">Tap the key icon to add your Wargaming application ID.</span>');
 }
 
 // ---------------------------------------------------------------- player
@@ -221,7 +221,7 @@ function route() {
     showPlayer(region, +id, tab || 'overview');
   } else {
     renderLanding();
-    $('#keyBtn').addEventListener('click', openSettings);
+    $('#keyBtn')?.addEventListener('click', openSettings);
   }
   scrollTo({ top: 0, behavior: 'instant' });
 }

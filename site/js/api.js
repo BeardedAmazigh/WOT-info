@@ -1,4 +1,4 @@
-import { DEFAULT_APP_ID } from '../config.js';
+import { DEFAULT_APP_ID, API_PROXY } from '../config.js';
 import { store } from './util.js';
 
 export const REGIONS = {
@@ -8,6 +8,9 @@ export const REGIONS = {
 };
 
 export const getAppId = () => (store.get('appId', '') || DEFAULT_APP_ID || '').trim();
+/** True when a server-side proxy holds the key, so visitors never need (or see) one. */
+export const usesProxy = () => !!API_PROXY && !store.get('appId', '');
+export const hasAccess = () => usesProxy() || !!getAppId();
 export const setAppId = (v) => store.set('appId', (v || '').trim());
 
 export class ApiError extends Error {
@@ -25,16 +28,24 @@ const FRIENDLY = {
   NOT_ENOUGH_SEARCH_LENGTH: 'Type at least 3 characters.',
   SOURCE_NOT_AVAILABLE: 'The Wargaming API is temporarily unavailable.',
   ACCOUNT_ID_LIST_LIMIT_EXCEEDED: 'Too many accounts requested.',
+  PROXY_NOT_CONFIGURED: 'The stats server is missing its Wargaming key.',
+  ORIGIN_NOT_ALLOWED: 'This site is not allowed to use the stats server.',
 };
 
 async function call(region, path, params = {}, signal) {
-  const id = getAppId();
-  if (!id) throw new ApiError('No Wargaming application ID set. Open settings (key icon) to add yours.', 'NO_KEY');
   const r = REGIONS[region];
   if (!r) throw new ApiError('Unknown region.');
-  const url = new URL(`https://${r.host}/wot/${path}/`);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  url.searchParams.set('application_id', id);
+  let url;
+  if (usesProxy()) {
+    url = new URL(`${API_PROXY.replace(/\/+$/, '')}/${region}/${path}/`);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  } else {
+    const id = getAppId();
+    if (!id) throw new ApiError('No Wargaming application ID set. Open settings (key icon) to add yours.', 'NO_KEY');
+    url = new URL(`https://${r.host}/wot/${path}/`);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    url.searchParams.set('application_id', id);
+  }
   let res;
   try {
     res = await fetch(url, { signal });
