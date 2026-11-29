@@ -60,33 +60,47 @@ export function renderPlayer(root, p, tab, onTab) {
   const i = p.info, s = i.stats, c = wn8Color(p.wn8);
   const clan = p.clan ? `<div class="clan" style="color:${/^#[0-9a-f]{6}$/i.test(p.clan.color || '') ? p.clan.color : 'var(--amber)'}">[${esc(p.clan.tag)}] ${esc(p.clan.name)}</div>` : '';
   root.innerHTML = `
-    <aside class="side">
-      <div class="card tilt hero reveal" style="--accent:${c}">
-        <div class="hero-top">
-          ${emblem(p.wn8, 118)}
-          <div class="hero-id">
-            ${clan}
-            <div class="nick ${i.nickname.length > 12 ? 'long' : ''}">${esc(i.nickname)}</div>
-            <div class="rating-name" style="color:${c}">${esc(wn8Name(p.wn8))}</div>
-            <div class="meta">${esc(p.region.toUpperCase())} · enlisted ${esc(monthYear(i.createdAt))}<br>Last battle ${esc(ago(i.lastBattle))}${i.globalRating ? `<br>Personal rating ${fmt.n(i.globalRating)}` : ''}</div>
+    <section class="card dossier reveal" style="--accent:${c};--wc:${c}">
+      <svg class="dh-deco" viewBox="0 0 400 400" aria-hidden="true">
+        ${[180, 150, 120, 90].map((r, k) => `<polygon points="${Array.from({ length: 6 }, (_, j) => { const a = (Math.PI / 3) * j; return `${(200 + Math.cos(a) * r).toFixed(1)},${(200 + Math.sin(a) * r).toFixed(1)}`; }).join(' ')}" fill="none" stroke="${c}" stroke-opacity="${0.08 + k * 0.05}" stroke-width="${k === 3 ? 2 : 1}" ${k % 2 ? 'stroke-dasharray="10 8"' : ''}/>`).join('')}
+      </svg>
+      <div class="dh-scan" aria-hidden="true"></div>
+      <div class="dh-top">
+        ${emblem(p.wn8, 150)}
+        <div class="dh-id">
+          ${clan}
+          <h1 class="dh-nick stencil" style="--len:${Math.max(8, i.nickname.length)}">${esc(i.nickname)}</h1>
+          <div class="rating-name" style="color:${c}">${esc(wn8Name(p.wn8))} · WN8 ${p.wn8 == null ? '—' : fmt.n(p.wn8)}</div>
+        </div>
+      </div>
+      <div class="dh-tags">
+            <span class="tag">${esc(p.region.toUpperCase())} server</span>
+            <span class="tag">Enlisted ${esc(monthYear(i.createdAt))}</span>
+            <span class="tag">Last battle ${esc(ago(i.lastBattle))}</span>
+            ${p.clan ? `<span class="tag">Clan ${esc(p.clan.tag)}</span>` : ''}
           </div>
-        </div>
-        <div class="quick">
-          <div>${count(s.battles)}<span>Battles</span></div>
-          <div style="color:${wrColor(s.wr)}">${count(s.wr, 'pct')}<span>Win rate</span></div>
-          <div style="color:var(--amber)">${count(s.avgDmg)}<span>Avg damage</span></div>
-        </div>
+      <div class="dh-plates">
+        ${[
+          ['Battles', count(s.battles), Math.min(1, s.battles / 50000), 'var(--steel)', ''],
+          ['Win rate', count(s.wr, 'pct'), (s.wr - 40) / 25, wrColor(s.wr), `style="color:${wrColor(s.wr)}"`],
+          ['Avg damage', count(s.avgDmg), s.avgDmg / 3000, 'var(--amber)', 'style="color:var(--amber)"'],
+          ['WG rating', i.globalRating ? count(i.globalRating) : '<b>—</b>', (i.globalRating || 0) / 12000, 'var(--violet)', ''],
+          ['Avg XP', count(s.avgXp), s.avgXp / 1500, 'var(--cyan)', ''],
+          ['Survival', count(s.survival, 'pct1'), s.survival / 60, 'var(--lime)', ''],
+        ].map(([l, v, f, col, st], k) => `<div class="plate" ${st}><span>${l}</span>${v}${gbar(f, col, 0.2 + k * 0.08)}</div>`).join('')}
       </div>
-      <div class="card tilt reveal" style="--accent:var(--amber);--d:.08s">
-        <div class="eyebrow" style="margin-bottom:8px">Personal records</div>
-        <div class="records">
-          ${mini('Max damage', fmt.n(i.maxDamage), 'var(--amber)')}
-          ${mini('Max kills', fmt.n(i.maxFrags))}
-          ${mini('Max XP', fmt.n(i.maxXp))}
-          ${mini('Vehicles played', fmt.n(p.tanks.length))}
-        </div>
+    </section>
+    <section class="card records-strip reveal" style="--accent:var(--amber);--d:.08s">
+      <div class="eyebrow">Personal records</div>
+      <div class="rs-cells">
+        ${mini('Max damage', fmt.n(i.maxDamage), 'var(--amber)')}
+        ${mini('Max kills', fmt.n(i.maxFrags))}
+        ${mini('Max XP', fmt.n(i.maxXp))}
+        ${mini('Vehicles played', fmt.n(p.tanks.length))}
+        ${mini('Ace Tanker', fmt.n(p.tanks.filter((t) => t.mastery === 4).length), 'var(--amber)')}
+        ${mini('K / D', fmt.d2(s.kd))}
       </div>
-    </aside>
+    </section>
     <section class="main-col">
       <nav class="tabs"><div class="pills" role="tablist">
         ${TABS.map(([k, l]) => `<button class="pill ${k === tab ? 'on' : ''}" data-tab="${k}" role="tab" aria-selected="${k === tab}">${l}</button>`).join('')}
