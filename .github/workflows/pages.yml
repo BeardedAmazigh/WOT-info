@@ -1,0 +1,41 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1' # weekly refresh of WN8 expected values
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch WN8 expected values
+        run: curl -fsSL https://static.modxvm.com/wn8-data-exp/json/wn8exp.json -o site/data/wn8exp.json || echo "WN8 data unavailable; the app will fetch it at runtime"
+      - name: Inject default application ID (optional)
+        env:
+          WG_APP_ID: ${{ secrets.WG_APP_ID }}
+        run: |
+          if [ -n "$WG_APP_ID" ]; then
+            sed -i "s/DEFAULT_APP_ID = \"\"/DEFAULT_APP_ID = \"$WG_APP_ID\"/" site/config.js
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,37 +1,53 @@
-# Tank Intel — World of Tanks stats for Android
+# Tank Intel: World of Tanks stats in the browser
 
-A Jetpack Compose app that shows a World of Tanks player's service record with a holographic,
-3D-styled UI and animated charts.
+A responsive web app that shows a World of Tanks player's service record, with a holographic 3D tank,
+tilting glass cards and animated charts. It works on phones (installable as a home-screen app) and on desktop.
+It is a static site with no build step or server: the browser talks to the Wargaming API directly.
 
 ## Features
-- **Commander search** across EU / NA / ASIA with live autocomplete and recent players.
-- **Holographic 3D tank**: a perspective-projected wireframe that rotates and can be spun by dragging.
-- **3D tilt glass cards** that react to the phone's gravity sensor and lean toward your finger.
-- **WN8 emblem**: a hexagonal badge that flips in, with rotating rings and a glow coloured by rating band.
-- **Overview**: animated arc gauges (win rate, survival, hit rate), a W/D/L bar, count-up stat tiles,
-  a "Combat DNA" radar (damage/kill/spot/defense/win ratios vs. expected), and recently played vehicles.
-- **Garage**: every vehicle with tier, class, WN8, mastery badge and win-rate bar; filter by tier/class/min battles,
-  sort by battles/WN8/win %/damage/tier/recent; tap a vehicle to expand it.
-- **Analytics**: isometric 3D bar charts (battles and average damage per tier), win rate by tier area chart,
-  a rotating 3D donut of class preference, nation breakdown and highlights.
-- **Pulse (sessions)**: each time you open a profile a snapshot is saved on the device. Later visits show the
-  session's battles, WN8, win rate, damage and per-vehicle results, plus career trend lines.
+- **Commander search**: EU / NA / ASIA, live autocomplete, keyboard navigation and recent players.
+- **3D hologram tank**: an original Three.js model with bloom, a scanning ring and sparks. Drag to spin it; it follows the mouse on desktop.
+- **3D tilt cards** lean toward the cursor or finger. On phones they also follow the device's motion.
+- **Overview**: WN8 emblem, animated win rate / survival / hit-rate gauges, W/D/L bar, count-up stat tiles,
+  a "Combat DNA" radar (damage, kills, spotting, defense and wins compared with the average player in the same tanks), and recent vehicles.
+- **Garage**: every vehicle, filterable by name, tier, class and minimum battles. It shows as cards on phones and as a
+  sortable table on wide screens. Click a vehicle to expand it.
+- **Analytics**: isometric 3D bars (battles and damage by tier), win rate by tier, a turning 3D class donut, nations and highlights.
+- **Pulse**: the browser saves a snapshot each time you open a profile. Later visits break down the session (battles,
+  WN8, win rate, damage and each vehicle used) and plot career trends.
+- Shareable URLs like `#/eu/123456789/garage`.
 
-WN8 uses the community expected-value table from `static.modxvm.com` (cached for 3 days).
+WN8 uses the community expected-value table from XVM. The deploy workflow downloads it into `site/data/` weekly.
 
-## Wargaming API key
-Create an application at <https://developers.wargaming.net> (type **Mobile**) and use its `application_id`:
+## Wargaming application ID
+Create a free application at <https://developers.wargaming.net/applications/> with type **Mobile**
+(Server-type IDs are IP-restricted and won't work from browsers). Then do either of these:
+- Paste it in the app via the key icon. It is stored only in that browser.
+- Add a repository secret `WG_APP_ID`. The deploy workflow writes it into `site/config.js`, so visitors don't need their own.
+  The ID is visible to anyone who opens the site, which is normal for client-side apps.
 
-- **At runtime**: tap the key icon on the search screen and paste it (stored only on the device), or
-- **At build time**: add `wg.appId=YOUR_ID` to `local.properties`, or set the `WG_APP_ID` environment variable
-  (in CI: a repository secret named `WG_APP_ID`).
+## Run locally
+Serve the `site/` folder with any static server (ES modules don't load from `file://`):
 
-## Building
-- Android Studio (Ladybug or newer): open the project and run the `app` configuration.
-- Command line: `./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
-- GitHub Actions builds the debug APK on every push and attaches it as the `tank-intel-debug-apk` artifact.
+```sh
+cd site && python3 -m http.server 8080   # then open http://localhost:8080
+```
 
-Tech: Kotlin 2.0, Compose (Material 3), AGP 8.7, minSdk 26, targetSdk 35, Coil for vehicle images.
-No other third-party dependencies: networking uses `HttpURLConnection` with `org.json`.
+## Deploy (GitHub Pages)
+1. In the repository settings → **Pages**, set **Source** to **GitHub Actions**.
+2. Merge into `main` (or run the "Deploy to GitHub Pages" workflow manually). The site is published from `site/`.
+
+## Layout
+```
+site/
+  index.html, css/style.css, config.js, manifest.webmanifest, icon.svg
+  js/app.js       router, landing page, settings
+  js/player.js    player page and tabs
+  js/api.js       Wargaming API, WN8, local snapshots
+  js/charts.js    SVG gauges, radar, area, isometric bars, 3D donut
+  js/fx.js        animated background, tilt, reveal / count-up
+  js/tank3d.js    Three.js hologram tank
+  vendor/         three.js r160 (MIT) and its post-processing addons
+```
 
 *Tank Intel is a fan project and is not affiliated with or endorsed by Wargaming.net.*

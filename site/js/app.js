@@ -1,0 +1,232 @@
+import { $, $$, esc, store } from './util.js';
+import { REGIONS, getAppId, setAppId, searchPlayers, recents, addRecent, loadProfile } from './api.js';
+import { startBackground, initTilt, hydrate } from './fx.js';
+import { renderPlayer, renderLoading, renderError } from './player.js';
+import { ICON, logo } from './icons.js';
+
+const app = $('#app');
+let disposers = [];
+const cleanup = () => { disposers.forEach((d) => { try { d(); } catch { /* ignore */ } }); disposers = []; };
+const profileCache = new Map();
+
+export function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
+
+async function mountTankInto(el, opts) {
+  try {
+    const { mountTank } = await import('./tank3d.js');
+    if (!el.isConnected) return;
+    const h = mountTank(el, opts);
+    disposers.push(() => h.dispose());
+  } catch (e) {
+    console.warn('3D unavailable', e);
+    el.classList.add('no-webgl');
+  }
+}
+
+// ---------------------------------------------------------------- settings modal
+export function openSettings() {
+  const root = $('#modal-root');
+  root.innerHTML = `
+    <div class="modal-back" data-close>
+      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="mt">
+        <h3 id="mt">Wargaming application ID</h3>
+        <p class="muted small">Tank Intel reads public stats straight from Wargaming. You need a free application ID:</p>
+        <ol>
+          <li>Sign in at <a href="https://developers.wargaming.net/applications/" target="_blank" rel="noopener">developers.wargaming.net</a>.</li>
+          <li>Add an application of type <b>Mobile</b> (no IP restriction).</li>
+          <li>Paste its <code>application_id</code> below. It is stored only in this browser.</li>
+        </ol>
+        <input class="field" id="appIdInput" placeholder="0123456789abcdef0123456789abcdef" autocomplete="off" spellcheck="false" value="${esc(getAppId())}">
+        <div class="actions">
+          <button class="btn" data-close>Cancel</button>
+          <button class="btn primary" id="saveKey">Save</button>
+        </div>
+      </div>
+    </div>`;
+  const close = () => { root.innerHTML = ''; };
+  root.querySelectorAll('[data-close]').forEach((el) => el.addEventListener('click', (e) => { if (e.target === el) close(); }));
+  const input = $('#appIdInput');
+  input.focus();
+  const save = () => { setAppId(input.value); close(); toast(getAppId() ? 'Application ID saved' : 'Application ID cleared'); route(); };
+  $('#saveKey').addEventListener('click', save);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') close(); });
+}
+
+function topbar(inner) {
+  return `<header class="topbar"><div class="inner">${inner}
+    <button class="icon-btn ${getAppId() ? '' : 'warn'}" id="keyBtn" title="API key settings" aria-label="API key settings">${ICON.key}</button>
+  </div></header>`;
+}
+
+// ---------------------------------------------------------------- landing
+function renderLanding() {
+  let region = store.get('region', 'eu');
+  if (!REGIONS[region]) region = 'eu';
+  app.innerHTML = `
+    ${topbar(`<a class="brand" href="#/">${logo} <span>TANK<b>INTEL</b></span></a><div class="spacer"></div>`)}
+    <main class="shell landing">
+      <section class="stage-wrap"><div class="stage" id="stage"></div><div class="stage-hint">DRAG TO ROTATE</div></section>
+      <section class="search-panel">
+        <div class="eyebrow">World of Tanks · commander dossier</div>
+        <h1>Every battle,<br><span class="hl">decoded.</span></h1>
+        <p class="lede">WN8, vehicle-by-vehicle records, tier and class analytics and session tracking for any player, on your phone or your desktop.</p>
+        <div class="seg" id="regions">${Object.entries(REGIONS).map(([k, r]) => `<button data-r="${k}" class="${k === region ? 'on' : ''}">${r.label}</button>`).join('')}</div>
+        <label class="searchbox" id="sb">${ICON.search}
+          <input id="q" type="search" placeholder="Search a commander's nickname…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Nickname">
+          <span class="spinner" aria-hidden="true"></span>
+        </label>
+        <div id="msg"></div>
+        <div class="results" id="results" role="listbox"></div>
+        <div id="recent"></div>
+      </section>
+    </main>
+    <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM</footer>`;
+
+  mountTankInto($('#stage'), {});
+  const q = $('#q'), results = $('#results'), msg = $('#msg'), sb = $('#sb');
+  let hits = [], sel = -1, timer = 0, ctrl = null;
+
+  const showMsg = (html) => { msg.innerHTML = html ? `<div class="msg">${html}</div>` : ''; };
+  const row = (nick, reg, i, accent, cls = '') => `
+    <button class="card tilt player-row reveal ${cls}" style="--accent:${accent};--d:${Math.min(i, 8) * 0.05}s" data-i="${i}" role="option">
+      <span class="avatar">${esc(nick[0]?.toUpperCase() || '?')}</span>
+      <span class="grow"><strong>${esc(nick)}</strong><span class="muted small">${esc(REGIONS[reg]?.label || reg)} server</span></span>
+      <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+    </button>`;
+  const drawHits = () => {
+    results.innerHTML = hits.map((h, i) => row(h.nickname, region, i, 'var(--cyan)', i === sel ? 'sel' : '')).join('');
+    results.querySelectorAll('.player-row').forEach((b) => b.addEventListener('click', () => go(hits[+b.dataset.i])));
+    hydrate(results);
+  };
+  const drawRecents = () => {
+    const list = recents();
+    $('#recent').innerHTML = list.length && !q.value.trim()
+      ? `<div class="section-title" style="--accent:var(--amber)"><div><h2>Recent commanders</h2></div></div>
+         <div class="results">${list.map((r, i) => row(r.nickname, r.region, i, 'var(--amber)')).join('')}</div>`
+      : '';
+    $$('#recent .player-row').forEach((b) => b.addEventListener('click', () => {
+      const r = list[+b.dataset.i];
+      location.hash = `#/${r.region}/${r.id}`;
+    }));
+    hydrate($('#recent'));
+  };
+  const go = (h) => { if (h) location.hash = `#/${region}/${h.id}`; };
+
+  const search = () => {
+    const term = q.value.trim();
+    clearTimeout(timer);
+    ctrl?.abort();
+    showMsg('');
+    drawRecents();
+    if (term.length < 3) {
+      hits = []; sel = -1; drawHits(); sb.classList.remove('busy');
+      if (term.length) showMsg('<span class="faint">Keep typing… (3+ characters)</span>');
+      return;
+    }
+    if (!getAppId()) { showMsg('Add your Wargaming application ID first. <a href="#" id="openKey" style="text-decoration:underline">Open settings</a>'); $('#openKey').onclick = (e) => { e.preventDefault(); openSettings(); }; return; }
+    sb.classList.add('busy');
+    timer = setTimeout(async () => {
+      ctrl = new AbortController();
+      try {
+        hits = await searchPlayers(region, term, ctrl.signal);
+        sel = hits.length ? 0 : -1;
+        drawHits();
+        if (!hits.length) showMsg(`No commanders found on ${REGIONS[region].label}.`);
+      } catch (e) {
+        if (e.name !== 'AbortError') { hits = []; drawHits(); showMsg(esc(e.message)); }
+      } finally {
+        if (!ctrl.signal.aborted) sb.classList.remove('busy');
+      }
+    }, 300);
+  };
+  q.addEventListener('input', search);
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && hits.length) { sel = (sel + 1) % hits.length; drawHits(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp' && hits.length) { sel = (sel - 1 + hits.length) % hits.length; drawHits(); e.preventDefault(); }
+    else if (e.key === 'Enter') { go(hits[Math.max(0, sel)]); }
+  });
+  $('#regions').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-r]');
+    if (!b) return;
+    region = b.dataset.r;
+    store.set('region', region);
+    $$('#regions button').forEach((x) => x.classList.toggle('on', x === b));
+    search();
+  });
+  drawRecents();
+  if (matchMedia('(pointer:fine)').matches) q.focus();
+  if (!getAppId()) showMsg('<span style="color:var(--amber)">Tap the key icon to add your Wargaming application ID.</span>');
+}
+
+// ---------------------------------------------------------------- player
+async function showPlayer(region, id, tab, force) {
+  const key = `${region}:${id}`;
+  const cached = profileCache.get(key);
+  const header = (nick) => topbar(`
+    <a class="icon-btn" href="#/" aria-label="Back to search">${ICON.back}</a>
+    <div class="title-block"><small>${esc(REGIONS[region]?.label || '')} · COMMANDER DOSSIER</small><strong>${esc(nick || 'Loading…')}</strong></div>
+    <button class="icon-btn" id="shareBtn" title="Copy link" aria-label="Copy link">${ICON.share}</button>
+    <button class="icon-btn" id="refreshBtn" title="Refresh" aria-label="Refresh">${ICON.refresh}</button>`);
+  const wire = () => {
+    $('#refreshBtn')?.addEventListener('click', () => showPlayer(region, id, currentTab(), true));
+    $('#shareBtn')?.addEventListener('click', async () => {
+      const url = location.href;
+      try {
+        if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Tank Intel', url });
+        else { await navigator.clipboard.writeText(url); toast('Link copied'); }
+      } catch { /* cancelled */ }
+    });
+    $('#keyBtn')?.addEventListener('click', openSettings);
+  };
+
+  if (cached && !force) {
+    app.innerHTML = header(cached.info.nickname) + `<main class="shell player" id="player"></main>`;
+    wire();
+    renderPlayer($('#player'), cached, tab, (t) => { history.replaceState(null, '', `#/${region}/${id}/${t}`); });
+    hydrate(app);
+    return;
+  }
+  app.innerHTML = header('') + `<main class="shell" id="player"></main>`;
+  wire();
+  renderLoading($('#player'));
+  mountTankInto($('#player .stage'), { compact: true });
+  try {
+    const p = await loadProfile(region, id);
+    profileCache.set(key, p);
+    addRecent(region, id, p.info.nickname);
+    if (location.hash.split('/')[2] !== String(id)) return; // navigated away meanwhile
+    cleanup();
+    showPlayer(region, id, tab, false);
+  } catch (e) {
+    cleanup();
+    renderError($('#player'), e.message || 'Something went wrong.', () => showPlayer(region, id, tab, true), e.code === 'NO_KEY' || e.code === 'INVALID_APPLICATION_ID' ? openSettings : null);
+  }
+}
+
+const currentTab = () => location.hash.split('/')[3] || 'overview';
+
+// ---------------------------------------------------------------- router
+function route() {
+  cleanup();
+  $('#modal-root').innerHTML = '';
+  const parts = location.hash.replace(/^#\/?/, '').split('/');
+  const [region, id, tab] = parts;
+  if (REGIONS[region] && /^\d+$/.test(id || '')) {
+    showPlayer(region, +id, tab || 'overview');
+  } else {
+    renderLanding();
+    $('#keyBtn').addEventListener('click', openSettings);
+  }
+  scrollTo({ top: 0, behavior: 'instant' });
+}
+
+addEventListener('hashchange', route);
+startBackground($('#bg'));
+initTilt();
+route();
