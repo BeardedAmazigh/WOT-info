@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAP } from './world.js';
 
 // ---------------------------------------------------------------- vehicle catalogue (original designs)
@@ -8,7 +9,7 @@ export const SPECS = {
     name: 'Strider MBT', team: 0, paint: 'nato', hp: 1900,
     dims: { L: 7.4, W: 3.7, H: 1.55, trackW: 0.62, wheelR: 0.34, wheels: 7, ufp: 12, tl: 3.9, tw: 2.9, th: 0.72, tx: 0.15, turret: 'wedge', gunLen: 5.6, gunR: 0.1 },
     armor: { ufp: 130, lfp: 70, belly: 20, roof: 30, rear: 45, side: 75, track: 25, tfront: 270, tside: 110, trear: 55, troof: 35, mantlet: 230 },
-    maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-0.175, 0.36],
+    maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, yaw: 0.95, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-0.175, 0.36],
     reload: 4.2, aimTime: 1.7, disp: 0.3,
     ammo: { AP: { dmg: 360, pen: 270, speed: 330 }, HE: { dmg: 480, pen: 60, speed: 230, splash: 8 } },
   },
@@ -16,7 +17,7 @@ export const SPECS = {
     name: 'Lynx scout', team: 1, paint: 'enemy', hp: 780,
     dims: { L: 5.4, W: 2.9, H: 1.3, trackW: 0.5, wheelR: 0.3, wheels: 5, ufp: 34, tl: 2.3, tw: 2.0, th: 0.62, tx: -0.2, turret: 'box', gunLen: 3.5, gunR: 0.065 },
     armor: { ufp: 40, lfp: 30, belly: 15, roof: 15, rear: 20, side: 25, track: 15, tfront: 50, tside: 30, trear: 20, troof: 15, mantlet: 60 },
-    maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, turretSpeed: 1.3, elevSpeed: 0.6, elev: [-0.16, 0.36],
+    maxF: 20, maxR: 9, accel: 6.2, turn: 4.4, yaw: 1.25, turretSpeed: 1.3, elevSpeed: 0.6, elev: [-0.16, 0.36],
     reload: 3.2, aimTime: 1.4, disp: 0.42,
     ammo: { AP: { dmg: 160, pen: 150, speed: 300 } },
   },
@@ -24,7 +25,7 @@ export const SPECS = {
     name: 'Warden medium', team: 1, paint: 'enemy', hp: 1150,
     dims: { L: 6.4, W: 3.25, H: 1.55, trackW: 0.56, wheelR: 0.38, wheels: 5, ufp: 27, tl: 2.9, tw: 2.4, th: 0.8, tx: 0, turret: 'box', gunLen: 4.4, gunR: 0.085 },
     armor: { ufp: 100, lfp: 60, belly: 20, roof: 22, rear: 35, side: 50, track: 20, tfront: 170, tside: 85, trear: 45, troof: 25, mantlet: 170 },
-    maxF: 15, maxR: 7, accel: 4.2, turn: 3.6, turretSpeed: 0.85, elevSpeed: 0.45, elev: [-0.12, 0.33],
+    maxF: 15, maxR: 7, accel: 4.2, turn: 3.6, yaw: 0.9, turretSpeed: 0.85, elevSpeed: 0.45, elev: [-0.12, 0.33],
     reload: 5, aimTime: 2, disp: 0.36,
     ammo: { AP: { dmg: 250, pen: 200, speed: 300 } },
   },
@@ -32,7 +33,7 @@ export const SPECS = {
     name: 'Bastion heavy', team: 1, paint: 'enemy', hp: 1700,
     dims: { L: 7.3, W: 3.65, H: 1.85, trackW: 0.66, wheelR: 0.4, wheels: 6, ufp: 34, tl: 3.3, tw: 2.9, th: 1.0, tx: -0.1, turret: 'round', gunLen: 5.2, gunR: 0.12 },
     armor: { ufp: 160, lfp: 90, belly: 25, roof: 30, rear: 60, side: 90, track: 30, tfront: 250, tside: 150, trear: 80, troof: 40, mantlet: 260 },
-    maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, turretSpeed: 0.6, elevSpeed: 0.35, elev: [-0.1, 0.3],
+    maxF: 11, maxR: 5, accel: 2.8, turn: 2.8, yaw: 0.62, turretSpeed: 0.6, elevSpeed: 0.35, elev: [-0.1, 0.3],
     reload: 7, aimTime: 2.4, disp: 0.38,
     ammo: { AP: { dmg: 360, pen: 245, speed: 290 } },
   },
@@ -88,7 +89,8 @@ function materials() {
     steel: new THREE.MeshStandardMaterial({ color: 0x46493f, roughness: 0.5, metalness: 0.75 }),
     rubber: new THREE.MeshStandardMaterial({ color: 0x131313, roughness: 1 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x06141a, emissive: 0x1f9fbf, emissiveIntensity: 0.8 }),
-    mark: new THREE.MeshStandardMaterial({ color: 0x8a1c14, emissive: 0x3a0804, roughness: 0.7 }),
+    mark: new THREE.MeshStandardMaterial({ color: 0x8a1c14, emissive: 0x5a0a04, roughness: 0.7 }),
+    markAlly: new THREE.MeshStandardMaterial({ color: 0x2f7a2a, emissive: 0x1a5a10, roughness: 0.7 }),
     wreck: new THREE.MeshStandardMaterial({ color: 0x1a1714, roughness: 1, metalness: 0.1 }),
     proxy: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, visible: false }),
     trackTex,
@@ -112,9 +114,10 @@ const cylX = (r1, r2, len, seg = 16) => new THREE.CylinderGeometry(r1, r2, len, 
 const cylZ = (r, len, seg = 18) => new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2);
 
 // ---------------------------------------------------------------- model with armour proxies
-function buildModel(spec) {
+function buildModel(spec, team) {
   const M = materials(), d = spec.dims, A = spec.armor;
-  const paint = M[spec.paint];
+  const paint = team === 0 ? M.nato : M.enemy;
+  const markMat = team === 0 ? M.markAlly : M.mark;
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   const proxies = [], visuals = [];
@@ -224,8 +227,7 @@ function buildModel(spec) {
   const cup = add(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 12), paint, turret, [-d.tl * 0.15, d.th + 0.1, -d.tw * 0.2]);
   add(new THREE.BoxGeometry(0.1, 0.08, 0.18), M.glass, cup, [0.2, 0.02, 0]);
   add(new THREE.BoxGeometry(0.36, 0.22, 0.3), paint, turret, [d.tl * 0.2, d.th + 0.08, d.tw * 0.28]);
-  if (spec.team === 1) add(new THREE.BoxGeometry(d.tl * 0.5, 0.06, 0.03), M.mark, turret, [-d.tl * 0.1, d.th * 0.6, d.tw * 0.5 + 0.02]);
-  if (spec.team === 1) add(new THREE.BoxGeometry(d.tl * 0.5, 0.06, 0.03), M.mark, turret, [-d.tl * 0.1, d.th * 0.6, -d.tw * 0.5 - 0.02]);
+  for (const sgn of [-1, 1]) add(new THREE.BoxGeometry(d.tl * 0.5, 0.08, 0.03), markMat, turret, [-d.tl * 0.1, d.th * 0.6, sgn * (d.tw * 0.5 + 0.02)]);
   const ant = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-d.tl * 0.45, d.th, d.tw * 0.3), new THREE.Vector3(-d.tl * 0.5, d.th + 1.8, d.tw * 0.3)]), new THREE.LineBasicMaterial({ color: 0x222222 }));
   turret.add(ant);
 
@@ -244,7 +246,37 @@ function buildModel(spec) {
   muzzle.position.set(gl + 0.05, 0, 0);
   barrel.add(muzzle);
 
-  return { root, body, turret, gun, barrel, muzzle, proxies, visuals, tracks, wheels, paint };
+  // Fewer draw calls: merge the static parts of each moving group by material.
+  const merged = [...mergeGroup(barrel, []), ...mergeGroup(turret, [gun]), ...mergeGroup(body, [turret])];
+  return { root, body, turret, gun, barrel, muzzle, proxies, visuals: merged, tracks, wheels, paint };
+}
+
+function mergeGroup(group, keep) {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const buckets = new Map(), victims = [];
+  group.traverse((o) => {
+    if (!o.isMesh || o.userData.zone) return;
+    for (let p = o.parent; p && p !== group; p = p.parent) if (keep.includes(p)) return;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    if (!buckets.has(o.material)) buckets.set(o.material, []);
+    buckets.get(o.material).push(g);
+    victims.push(o);
+  });
+  victims.forEach((o) => { o.parent?.remove(o); o.geometry.dispose(); });
+  const out = [];
+  for (const [mat, geos] of buckets) {
+    const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    out.push(mesh);
+    geos.forEach((g) => g.dispose());
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- vehicle simulation
@@ -253,13 +285,14 @@ const GROUND = { 0: [1, 1], 4: [1, 1], 1: [0.62, 0.7], 2: [0.45, 0.55], 3: [0.85
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
 
 export class Vehicle {
-  constructor(game, specKey, { x, z, heading = 0 }) {
+  constructor(game, specKey, { x, z, heading = 0, team, name }) {
     this.game = game;
     this.world = game.world;
     this.key = specKey;
     this.spec = SPECS[specKey];
-    this.team = this.spec.team;
-    const m = buildModel(this.spec);
+    this.team = team ?? this.spec.team;
+    this.name = name || this.spec.name;
+    const m = buildModel(this.spec, this.team);
     Object.assign(this, m);
     this.proxies.forEach((p) => (p.userData.vehicle = this));
     game.scene.add(this.root);
@@ -291,32 +324,30 @@ export class Vehicle {
     const gt = GROUND[w.groundAt(this.pos.x, this.pos.z)] || GROUND[0];
     let { throttle: th, steer } = this.alive ? this.input : { throttle: 0, steer: 0 };
 
-    // --- tracks: each side chases its own target speed (differential steering, neutral turn when stationary)
-    const base = th > 0 ? th * s.maxF * gt[0] : th * s.maxR * gt[0];
-    const turn = s.turn * gt[1];
-    let tL, tR;
-    if (Math.abs(th) < 0.05) { tL = steer * turn; tR = -steer * turn; }
-    else { tL = base + steer * turn * 0.75; tR = base - steer * turn * 0.75; }
+    // --- forward speed has inertia (engine, brakes, slope, ground)
     const hf = w.heightAt(this.pos.x + fwd.x * d.L * 0.45, this.pos.z + fwd.z * d.L * 0.45);
     const hb = w.heightAt(this.pos.x - fwd.x * d.L * 0.45, this.pos.z - fwd.z * d.L * 0.45);
     const hl = w.heightAt(this.pos.x - rgt.x * d.W * 0.45, this.pos.z - rgt.z * d.W * 0.45);
     const hr = w.heightAt(this.pos.x + rgt.x * d.W * 0.45, this.pos.z + rgt.z * d.W * 0.45);
     const slopeSin = (hf - hb) / (d.L * 0.9), sideSin = (hl - hr) / (d.W * 0.9);
-    const acc = s.accel * gt[1], brake = 9 * gt[1];
-    const step = (v, t) => {
-      const diff = t - v;
-      const accelerating = Math.sign(diff) === Math.sign(v) || Math.abs(v) < 0.3;
-      const k = (accelerating ? acc : brake) * dt;
-      return v + Math.max(-k, Math.min(k, diff));
-    };
-    this.vL = step(this.vL, tL);
-    this.vR = step(this.vR, tR);
-    // gravity along the slope (tracks resist some of it)
-    const gAlong = -G * slopeSin * 0.55;
-    if (Math.abs(gAlong) > 0.6 || Math.abs(this.vL + this.vR) > 0.2) { this.vL += gAlong * dt; this.vR += gAlong * dt; }
-    this.speed = (this.vL + this.vR) / 2;
-    this.yawRate = (this.vL - this.vR) / (d.W * 0.85);
+    let want = th > 0 ? th * s.maxF * gt[0] : th * s.maxR * gt[0];
+    want *= 1 - 0.3 * Math.abs(steer);                         // turning bleeds speed
+    const speeding = Math.abs(want) > Math.abs(this.speed) && Math.sign(want || 1) === Math.sign(this.speed || want || 1);
+    const rate = (speeding ? s.accel * gt[1] : 8 * gt[1]) * dt;
+    this.speed += Math.max(-rate, Math.min(rate, want - this.speed));
+    const gAlong = -G * slopeSin * 0.55;                        // gravity along the slope
+    if (Math.abs(gAlong) > 0.6 || Math.abs(this.speed) > 0.2) this.speed += gAlong * dt;
+
+    // --- steering: direct and linear; turns only while the key is held
+    const yawMax = s.yaw * gt[1] * (Math.abs(this.speed) > 2 ? 0.85 : 1);
+    const yawTarget = steer * yawMax;
+    this.yawRate += (yawTarget - this.yawRate) * Math.min(1, dt * 16);
+    if (!steer && Math.abs(this.yawRate) < 0.02) this.yawRate = 0;
     this.heading -= this.yawRate * dt;
+    // track speeds (for animation, sound and marks)
+    const half = (d.W * 0.85) / 2;
+    this.vL = this.speed + this.yawRate * half;
+    this.vR = this.speed - this.yawRate * half;
     // side slip on steep cross-slopes
     if (Math.abs(sideSin) > 0.42) this.vSide += G * sideSin * 0.45 * dt;
     this.vSide *= Math.exp(-3.5 * dt);
@@ -359,7 +390,6 @@ export class Vehicle {
     [this.vL, this.vR].forEach((v, i) => {
       const dist = v * dt;
       this.tracks[i].map.offset.x -= dist / 1.2;
-      for (const wh of this.wheels[i]) wh.rotation.z -= dist / d.wheelR;
       this.markDist[i] += Math.abs(dist);
     });
     this.recoil += dt;
@@ -378,7 +408,7 @@ export class Vehicle {
         if (Math.abs(this.speed) > 2.5 || this.spec.dims.L > 6) {
           const f = this.forward();
           this.world.knockTree(c.ref, f.x * Math.sign(this.speed || 1), f.z * Math.sign(this.speed || 1));
-          this.vL *= 0.85; this.vR *= 0.85;
+          this.speed *= 0.85;
           this.game.onTreeKnocked?.(c.ref, this);
           continue;
         }
@@ -387,7 +417,7 @@ export class Vehicle {
       const push = (rr - dd) / Math.max(dd, 1e-3);
       this.pos.x += dx * push; this.pos.z += dz * push;
       const impact = Math.abs(this.speed);
-      this.vL *= 0.4; this.vR *= 0.4;
+      this.speed *= 0.4;
       if (impact > 4) this.game.onCrash?.(this, impact);
     }
     for (const o of all) {
@@ -397,7 +427,7 @@ export class Vehicle {
       const push = (rr - dd) / dd / (o.alive ? 2 : 1);
       this.pos.x += dx * push; this.pos.z += dz * push;
       if (o.alive) { o.pos.x -= dx * push; o.pos.z -= dz * push; }
-      this.vL *= 0.6; this.vR *= 0.6;
+      this.speed *= 0.6;
     }
   }
 

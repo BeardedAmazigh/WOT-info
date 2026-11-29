@@ -733,3 +733,42 @@ html.g-playing, html.g-playing body { overflow: hidden; }
 .g-key { grid-area: k; height: 36px; border: 1px solid rgba(255, 174, 26, 0.45); background: rgba(255, 174, 26, 0.08); color: var(--text); font: 700 15px var(--head); letter-spacing: 1px; cursor: pointer; }
 .g-key:hover { background: rgba(255, 174, 26, 0.2); }
 .g-key.wait { border-color: var(--lime); color: var(--lime); animation: blink 0.8s infinite alternate; }
+/* 7v7 battle HUD */
+.g-top { gap: 14px; align-items: center; }
+.g-count { font: 400 22px/1 var(--stencil); min-width: 22px; text-align: center; }
+.g-count.ally { color: #5cff6a; }
+.g-count.foe { color: #ff5a44; }
+.g-timer { font: 700 18px/1 var(--head); letter-spacing: 2px; min-width: 58px; text-align: center; }
+.g-cap { position: absolute; left: 50%; top: calc(56px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(360px, 60vw); text-align: center; }
+.g-capbar { position: relative; height: 8px; background: rgba(10, 11, 9, 0.6); border: 1px solid rgba(255, 255, 255, 0.25); overflow: hidden; }
+.g-capbar i { position: absolute; top: 0; bottom: 0; width: 0; transition: width 0.25s linear; }
+.g-capbar i.a { left: 0; background: linear-gradient(90deg, #2f9a3a, #5cff6a); box-shadow: 0 0 10px #4cdb6a; }
+.g-capbar i.e { right: 0; background: linear-gradient(270deg, #b02a1a, #ff5a44); box-shadow: 0 0 10px #ff4d3a; }
+.g-captxt { display: block; margin-top: 4px; font: 700 11px/1 var(--head); letter-spacing: 2px; color: var(--dim); }
+.g-captxt[data-s="a"] { color: #5cff6a; }
+.g-captxt[data-s="e"] { color: #ff6b5b; animation: blink 0.6s infinite alternate; }
+.g-captxt[data-s="c"] { color: #ffd23f; }
+.g-roster { position: absolute; top: calc(64px + env(safe-area-inset-top)); width: 150px; display: grid; gap: 3px; font: 600 11px/1.1 var(--head); letter-spacing: 0.5px; }
+.g-roster.ally { left: 10px; }
+.g-roster.foe { right: 10px; top: calc(200px + env(safe-area-inset-top)); }
+.g-roster div { position: relative; display: flex; justify-content: space-between; gap: 6px; padding: 3px 6px 5px; background: rgba(10, 11, 9, 0.5); overflow: hidden; }
+.g-roster small { color: var(--dim); font-size: 10px; }
+.g-roster i { position: absolute; left: 0; bottom: 0; height: 2px; }
+.g-roster.ally i { background: #4cdb6a; }
+.g-roster.foe i { background: #ff4d3a; }
+.g-roster.ally div { border-left: 2px solid #4cdb6a; }
+.g-roster.foe div { border-right: 2px solid #ff4d3a; }
+.g-roster div.me { color: var(--pri); }
+.g-roster div.dead { opacity: 0.35; text-decoration: line-through; }
+.g-ebar.ally span { color: #7dff7a; }
+.g-ebar.ally div { border-color: rgba(76, 219, 106, 0.6); }
+.g-ebar.ally i { background: #4cdb6a; }
+.g-spec { position: absolute; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); font: 700 13px var(--head); letter-spacing: 2px; color: var(--pri); white-space: nowrap; }
+.g-shell.dead .g-xhair, .g-shell.dead .g-ammo, .g-shell.dead .g-rl { visibility: hidden; }
+.g-res-win { color: #5cff6a !important; }
+.g-res-lose { color: #ff5a44 !important; }
+.g-reason { margin: -8px 0 14px; color: var(--dim); letter-spacing: 1px; }
+@media (max-width: 900px), (pointer: coarse) {
+  .g-roster { display: none; }
+  .g-cap { top: calc(50px + env(safe-area-inset-top)); }
+}

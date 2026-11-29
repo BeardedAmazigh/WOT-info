@@ -5,6 +5,8 @@ const N = 168;                   // terrain grid cells per side
 const CELL = MAP / N;
 export const SPAWN_PLAYER = new THREE.Vector2(0, 150);
 export const SPAWN_ENEMY = new THREE.Vector2(0, -135);
+export const CAP = new THREE.Vector2(0, -4);
+export const CAP_R = 20;
 
 // ---------------------------------------------------------------- noise
 function rngFrom(seed) {
@@ -54,8 +56,8 @@ export class World {
       y += Math.abs(fbm(x * 0.021 + 50, z * 0.021 + 50, 3)) * 3.5;
       const dr = Math.abs(z - this.riverZ(x));
       y -= 7 * Math.exp(-((dr / 16) ** 2));
-      for (const [sx, sz, base] of [[SPAWN_PLAYER.x, SPAWN_PLAYER.y, 4], [SPAWN_ENEMY.x, SPAWN_ENEMY.y, 5]]) {
-        const k = smooth(62, 22, Math.hypot(x - sx, z - sz));
+      for (const [sx, sz, base, r0, r1] of [[SPAWN_PLAYER.x, SPAWN_PLAYER.y, 4, 62, 22], [SPAWN_ENEMY.x, SPAWN_ENEMY.y, 5, 62, 22], [CAP.x, CAP.y, 3, 50, 24]]) {
+        const k = smooth(r0, r1, Math.hypot(x - sx, z - sz));
         y = y * (1 - k) + base * k;
       }
       const edge = Math.max(Math.abs(x), Math.abs(z));
@@ -213,6 +215,7 @@ export class World {
     const okSpot = (x, z, clear = 26) => {
       if (Math.abs(x) > MAP / 2 - 40 || Math.abs(z) > MAP / 2 - 40) return false;
       if (Math.hypot(x - SPAWN_PLAYER.x, z - SPAWN_PLAYER.y) < clear || Math.hypot(x - SPAWN_ENEMY.x, z - SPAWN_ENEMY.y) < clear) return false;
+      if (Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 8) return false;
       const t = this.groundAt(x, z);
       return t !== 2 && t !== 1;
     };
