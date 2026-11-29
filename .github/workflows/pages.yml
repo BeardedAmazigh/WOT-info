@@ -2,7 +2,6 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main, master]
   workflow_dispatch:
   schedule:
     - cron: '17 4 * * 1' # weekly refresh of WN8 expected values

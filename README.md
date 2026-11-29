@@ -35,7 +35,7 @@ cd site && python3 -m http.server 8080   # then open http://localhost:8080
 
 ## Deploy (GitHub Pages)
 1. In the repository settings → **Pages**, set **Source** to **GitHub Actions**.
-2. Merge into `main` (or run the "Deploy to GitHub Pages" workflow manually). The site is published from `site/`.
+2. Push to the default branch (or run the "Deploy to GitHub Pages" workflow manually). The site is published from `site/`.
 
 ## Layout
 ```
