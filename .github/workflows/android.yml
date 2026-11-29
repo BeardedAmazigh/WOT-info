@@ -1,0 +1,26 @@
+name: Build APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug APK
+        env:
+          # Optional: add a repository secret named WG_APP_ID to bake your key into the build.
+          WG_APP_ID: ${{ secrets.WG_APP_ID }}
+        run: ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tank-intel-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
