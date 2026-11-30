@@ -284,7 +284,7 @@ export class World {
       const len = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / len, nz = (bx - ax) / len;
       const x = bx + nx * side * 14, z = bz + nz * side * 14;
       if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
-      this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.75, this.theme.house));
+      this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.3, this.theme.house));
     }
     for (let k = 0, tries = 0; k < 4 && tries < 300; tries++) {
       const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
@@ -298,12 +298,15 @@ export class World {
     // Forest: pines and broadleaf trees, instanced per species and knockable
     const species = treeSpecies(rng, this.theme), M = propMaterials(this.theme);
     const nTrees = Math.round(this.theme.treeCount * quality);
-    const lists = [[], []];
+    const lists = species.map(() => []);
+    const byGroup = [0, 1].map((g) => species.map((sp, k) => (sp.group === g ? k : -1)).filter((k) => k >= 0));
     this.trees = [];
     for (let tries = 0; this.trees.length < nTrees && tries < 30000; tries++) {
       const x = (rng() - 0.5) * MAP, z = (rng() - 0.5) * MAP;
       if (!okSpot(x, z, 30) || this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < (this.theme.key === 'desert' ? 0.12 : 0.02)) continue;
-      const sp = this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1;
+      // conifers/palms and broadleaf/cacti grow in separate patches; within a patch the species is mixed
+      const grp = byGroup[this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1].length ? (this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1) : 0;
+      const sp = byGroup[grp][Math.floor(rng() * byGroup[grp].length)];
       const t = { x, z, y: this.heightAt(x, z) - 0.25, s: 0.75 + rng() * 0.55, rot: rng() * 6.28, fallen: false, fall: 0, axis: new THREE.Vector3(1, 0, 0), sp, i: lists[sp].length };
       lists[sp].push(t);
       this.trees.push(t);
@@ -313,7 +316,7 @@ export class World {
       const n = Math.max(1, lists[k].length);
       const trunk = new THREE.InstancedMesh(spc.trunk, M.trunk, n), crown = new THREE.InstancedMesh(spc.crown, M[spc.crownMat], n);
       const col = new THREE.Color();
-      lists[k].forEach((t, i) => { col.setHSL(0.25 + (rng() - 0.5) * 0.06, 0.35, 0.72 + rng() * 0.22, THREE.SRGBColorSpace); crown.setColorAt(i, col); });
+      lists[k].forEach((t, i) => { col.setHSL(0.18 + (rng() - 0.5) * 0.08, 0.18, 0.8 + rng() * 0.2, THREE.SRGBColorSpace); crown.setColorAt(i, col); });
       trunk.count = crown.count = lists[k].length;
       for (const im of [trunk, crown]) { im.castShadow = im.receiveShadow = true; this.scene.add(im); }
       return { trunk, crown };
