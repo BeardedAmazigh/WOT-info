@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { terrainLayers, terrainMaterial } from './phtex.js';
-import { MODELS, modelsFor, loadModel } from './models.js';
-import { boxUV, addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
+import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
 import { waterNormals } from './textures.js';
 import { THEMES } from './themes.js';
 
@@ -42,11 +41,7 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 
 // ---------------------------------------------------------------- world
 export class World {
-  static blockerMat = new THREE.MeshBasicMaterial({ visible: false });
-  static zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
-  static fallbackMat = new THREE.MeshStandardMaterial({ color: 0x8a8070, roughness: 0.95 });
   constructor(scene, { seed = 7, quality = 1, theme = 'valley' } = {}) {
-    this.quality = quality;
     this.theme = THEMES[theme] || THEMES.valley;
     const T = this.theme;
     // everything this map creates lives under one group so maps can be swapped
@@ -268,69 +263,10 @@ export class World {
     this.scene.add(this.sky);
   }
 
-  /**
-   * Put a scenery model in the world: collisions and shell/sight blockers are created now from the manifest,
-   * the mesh is added when it has loaded (or a plain box if it can't be loaded).
-   */
-  placeModel(name, x, z, yaw) {
-    const M = MODELS[name], [w, h, d] = M.size, c = Math.cos(yaw), s = Math.sin(yaw);
-    const local = (u, v) => [x + u * c + v * s, z - u * s + v * c];
-    // buildings stand level on a stone foundation that fills the slope below them; vehicles and props just settle
-    let lo = Infinity, hi = -Infinity;
-    for (const [u, v] of [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2], [0, 0]]) { const hh = this.heightAt(...local(u, v)); lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
-    const building = M.kind === 'house' || M.kind === 'ruin';
-    const y = building ? (hi - lo < 3 ? hi - 0.2 : (lo + hi) / 2) : (lo + hi) / 2 - 0.1;
-    if (building && y - lo > 0.1) {
-      const ph = y - lo + 0.5, plinth = new THREE.Mesh(boxUV(new THREE.BoxGeometry(w * 0.98, ph, d * 0.98), 0.6), propMaterials(this.theme).stone);
-      plinth.position.set(x, y - ph / 2 + 0.05, z); plinth.rotation.y = yaw;
-      plinth.castShadow = plinth.receiveShadow = true;
-      plinth.updateMatrixWorld(true);
-      this.scene.add(plinth);
-      this.blockers.push(plinth);
-    }
-    // collision: buildings and trucks are solid walls of circles along their outline; small wrecks and props can be crushed / climbed
-    const climb = M.kind === 'prop' ? Math.min(1.1, h) : name === 'wreck_car' || name === 'burned_cars' ? 1.25 : undefined;
-    if (climb !== undefined) {
-      const n = Math.max(1, Math.round(Math.max(w, d) / 2.2));
-      for (let i = 0; i < n; i++) {
-        const t = n === 1 ? 0 : (i / (n - 1) - 0.5) * (Math.max(w, d) - Math.min(w, d));
-        const [cx, cz] = w >= d ? local(t, 0) : local(0, t);
-        this.colliders.push({ x: cx, z: cz, r: Math.min(w, d) * 0.4, rb: Math.min(w, d) * 0.6, h: climb, kind: 'bags' });
-      }
-    } else {
-      const iw = w * 0.92, id = d * 0.92;
-      for (let u = -iw / 2; u <= iw / 2 + 1e-3; u += 1.2) for (const v of [-id / 2, id / 2]) { const [cx, cz] = local(u, v); this.colliders.push({ x: cx, z: cz, r: 0.75, kind: 'wall' }); }
-      for (let v = -id / 2 + 1.2; v < id / 2; v += 1.2) for (const u of [-iw / 2, iw / 2]) { const [cx, cz] = local(u, v); this.colliders.push({ x: cx, z: cz, r: 0.75, kind: 'wall' }); }
-    }
-    // invisible box that stops shells and blocks line of sight (ruins are lower and leakier)
-    const bh = h * (M.kind === 'ruin' ? 0.55 : M.kind === 'house' ? 0.85 : 0.75);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, bh, d * 0.9), World.blockerMat);
-    box.position.set(x, y + bh / 2, z); box.rotation.y = yaw;
-    box.updateMatrixWorld(true);
-    this.scene.add(box);
-    this.blockers.push(box);
-    loadModel(name).then((src) => {
-      if (this.disposed) return;
-      if (!src) { box.material = World.fallbackMat; box.castShadow = box.receiveShadow = true; return; }
-      const o = src.clone(true);
-      o.position.set(x, y, z); o.rotation.y = yaw;
-      this.scene.add(o);
-    });
-    return { x, z, r: Math.hypot(w, d) / 2, model: name };
-  }
-
   buildProps(quality) {
     const rng = this.rng;
     this.houses = [];
-    this.modelPool = Object.fromEntries(['house', 'ruin', 'wreck', 'prop'].map((k) => [k, modelsFor(this.theme.key, k)]));
-    // deal models like cards: every model in a pool appears before any repeats
-    const deck = {};
-    this.nextModel = (kind) => {
-      if (!deck[kind]?.length) { deck[kind] = this.modelPool[kind].slice(); for (let i = deck[kind].length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [deck[kind][i], deck[kind][j]] = [deck[kind][j], deck[kind][i]]; } }
-      return deck[kind].pop();
-    };
-    this.scenery = [];
-    const nearHouse = (x, z, pad) => this.houses.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + pad) || this.scenery.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + pad);
+    const nearHouse = (x, z, pad) => this.houses.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + pad);
     const okSpot = (x, z, clear = 26) => {
       if (Math.abs(x) > MAP / 2 - 40 || Math.abs(z) > MAP / 2 - 40) return false;
       if (Math.hypot(x - SPAWN_PLAYER.x, z - SPAWN_PLAYER.y) < clear || Math.hypot(x - SPAWN_ENEMY.x, z - SPAWN_ENEMY.y) < clear) return false;
@@ -348,34 +284,13 @@ export class World {
       const len = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / len, nz = (bx - ax) / len;
       const x = bx + nx * side * 14, z = bz + nz * side * 14;
       if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
-      const yaw = Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2;
-      // mostly intact buildings along the road, some ruins; falls back to the procedural house if no model fits
-      const kind = this.houses.length % 4 === 2 && this.modelPool.ruin.length ? 'ruin' : 'house';
-      if (this.modelPool[kind].length) this.houses.push(this.placeModel(this.nextModel(kind), x, z, yaw + (rng() < 0.5 ? Math.PI : 0)));
-      else this.houses.push(addHouse(this, x, z, yaw, rng() < 0.75, this.theme.house));
+      this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.75, this.theme.house));
     }
     for (let k = 0, tries = 0; k < 4 && tries < 300; tries++) {
       const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
       if (!okSpot(x, z, 45) || this.normalAt(x, z).y < 0.93) continue;
       k++;
-      const kind = k % 2 === 1 && this.modelPool.ruin.length ? 'ruin' : 'house';
-      if (this.modelPool[kind].length) this.houses.push(this.placeModel(this.nextModel(kind), x, z, rng() * Math.PI * 2));
-      else this.houses.push(addHouse(this, x, z, rng() * Math.PI, true, this.theme.house));
-    }
-    // battlefield wrecks along the road and out in the fields; farm props next to houses
-    for (let k = 0, tries = 0; k < 10 && tries < 600 && this.modelPool.wreck.length; tries++) {
-      const onRoad = k < 6, i = 2 + Math.floor(rng() * (this.road.length - 4));
-      const [rx, rz] = this.road[i], a = rng() * Math.PI * 2;
-      const x = onRoad ? rx + Math.cos(a) * (7 + rng() * 6) : (rng() - 0.5) * (MAP - 140), z = onRoad ? rz + Math.sin(a) * (7 + rng() * 6) : (rng() - 0.5) * (MAP - 140);
-      if (!okSpot(x, z, 40) && !(onRoad && this.groundAt(x, z) !== 2 && Math.hypot(x - CAP.x, z - CAP.y) > CAP_R + 8 && !nearHouse(x, z, 3))) continue;
-      k++;
-      this.scenery.push(this.placeModel(this.nextModel('wreck'), x, z, rng() * Math.PI * 2));
-    }
-    if (this.modelPool.prop.length) for (const h of this.houses.slice()) {
-      if (rng() < 0.45) continue;
-      const a = rng() * Math.PI * 2, x = h.x + Math.cos(a) * (h.r + 3), z = h.z + Math.sin(a) * (h.r + 3);
-      if (this.groundAt(x, z) === 2 || this.roadDist(x, z) < 5) continue;
-      this.scenery.push(this.placeModel(this.nextModel('prop'), x, z, rng() * Math.PI * 2));
+      this.houses.push(addHouse(this, x, z, rng() * Math.PI, true, this.theme.house));
     }
 
     addRocks(this, okSpot, Math.round(120 * (0.7 + 0.3 * quality)));
@@ -404,13 +319,11 @@ export class World {
       return { trunk, crown };
     });
     this.trees.forEach((t) => this.setTreeMatrix(t));
-    this.upgradeTrees(lists);
 
     // Defensive positions at the flag
     for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
     addRoadside(this, this.road);
     this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3, okSpot);
-    this.upgradeBushes();
     // spatial hash for camouflage queries
     this.bushGrid = new Map();
     for (const b of this.bushes) {
@@ -477,99 +390,10 @@ export class World {
     if (t.fall > 0) q.premultiply(new THREE.Quaternion().setFromAxisAngle(t.axis, t.fall * 1.45));
     m.compose(new THREE.Vector3(t.x, t.y, t.z), q, new THREE.Vector3(t.s, t.s, t.s));
     const tm = this.treeMeshes[t.sp];
-    // trees drawn by a model hide their procedural instance (zero scale); procedural ones (mm = -1) keep it
-    const pm = tm.models && t.mm >= 0 ? World.zeroM : m;
-    tm.trunk.setMatrixAt(t.i, pm);
-    tm.crown.setMatrixAt(t.i, pm);
+    tm.trunk.setMatrixAt(t.i, m);
+    tm.crown.setMatrixAt(t.i, m);
     tm.trunk.instanceMatrix.needsUpdate = tm.crown.instanceMatrix.needsUpdate = true;
-    if (tm.models && t.mm >= 0) for (const im of tm.models[t.mm]) { im.setMatrixAt(t.mj, m); im.instanceMatrix.needsUpdate = true; }
   }
-  /** Instanced copies of a model, one InstancedMesh per part (cut-out leaves stay opaque-sorted for instancing). */
-  instancedFrom(src, n) {
-    src.updateMatrixWorld(true);
-    const out = [];
-    src.traverse((o) => {
-      if (!o.isMesh) return;
-      // compressed models store positions/normals as normalized integers: unpack to floats before baking the transform
-      const geo = new THREE.BufferGeometry();
-      for (const [name, at] of Object.entries(o.geometry.attributes)) {
-        if (at.array instanceof Float32Array && !at.normalized && !at.isInterleavedBufferAttribute) { geo.setAttribute(name, at.clone()); continue; }
-        const f = new Float32Array(at.count * at.itemSize);
-        for (let i = 0; i < at.count; i++) for (let c = 0; c < at.itemSize; c++) f[i * at.itemSize + c] = at.getComponent ? at.getComponent(i, c) : [at.getX(i), at.getY(i), at.getZ(i), at.getW(i)][c];
-        geo.setAttribute(name, new THREE.BufferAttribute(f, at.itemSize));
-      }
-      if (o.geometry.index) geo.setIndex(o.geometry.index.clone());
-      geo.applyMatrix4(o.matrixWorld);
-      const mats = (Array.isArray(o.material) ? o.material : [o.material]).map((m0) => {
-        const m = m0.clone();
-        if (m.transparent || m.alphaTest > 0 || m.map?.format === THREE.RGBAFormat) { m.transparent = false; m.alphaTest = Math.max(m.alphaTest, 0.45); m.side = THREE.DoubleSide; }
-        return m;
-      });
-      const im = new THREE.InstancedMesh(geo, mats.length === 1 ? mats[0] : mats, Math.max(1, n));
-      im.count = n;
-      im.castShadow = im.receiveShadow = true;
-      im.frustumCulled = false;
-      out.push(im);
-    });
-    return out;
-  }
-  /** On phones, skip the heavier vegetation variants (keeping at least the lightest one). */
-  lightest(entries) {
-    if (this.quality >= 1) return entries.map(([n]) => n);
-    const light = entries.filter(([, m]) => m.tris <= 900);
-    return (light.length ? light : entries.sort((a, b) => a[1].tris - b[1].tris).slice(0, 1)).map(([n]) => n);
-  }
-  /** Swap the procedural trees of each species for Sketchfab tree models once they've loaded. */
-  upgradeTrees(lists) {
-    for (let k = 0; k < this.treeMeshes.length; k++) {
-      const names = this.lightest(Object.entries(MODELS).filter(([, m]) => m.kind === 'tree' && m.slot === k && m.maps.includes(this.theme.key)));
-      if (!names.length || !lists[k].length) continue;
-      Promise.all(names.map(loadModel)).then((srcs) => {
-        if (this.disposed) return;
-        const ok = srcs.filter(Boolean);
-        if (!ok.length) return;
-        const groups = ok.map(() => []), keep = this.theme.tex.procShare?.trees?.[k] || 0;
-        lists[k].forEach((t, i) => {
-          if (keep && ((i * 0.618) % 1) < keep) { t.mm = -1; return; } // this one stays procedural
-          const g = i % ok.length; t.mm = g; t.mj = groups[g].length; groups[g].push(t);
-        });
-        const tm = this.treeMeshes[k];
-        tm.models = ok.map((src, g) => this.instancedFrom(src, groups[g].length));
-        tm.models.flat().forEach((im) => this.scene.add(im));
-        for (const t of lists[k]) this.setTreeMatrix(t);
-        if (!keep) tm.trunk.visible = tm.crown.visible = false;
-      });
-    }
-  }
-  /** Same for bushes: keep every bush where it is (camouflage spots), just change what it looks like. */
-  upgradeBushes() {
-    const src = this.bushMesh, n = src?.count || 0;
-    const names = this.lightest(Object.entries(MODELS).filter(([, m]) => m.kind === 'bush' && m.maps.includes(this.theme.key)));
-    if (!n || !names.length) return;
-    Promise.all(names.map(loadModel)).then((srcs) => {
-      if (this.disposed) return;
-      const ok = srcs.filter(Boolean);
-      if (!ok.length) return;
-      // some maps keep part of the procedural bushes for variety: those are packed at the front of the original mesh
-      const keep = this.theme.tex.procShare?.bushes || 0;
-      const isProc = (j) => keep && ((j * 0.618) % 1) < keep;
-      const counts = ok.map(() => 0);
-      for (let j = 0; j < n; j++) if (!isProc(j)) counts[j % ok.length]++;
-      const sets = ok.map((s, g) => this.instancedFrom(s, counts[g]));
-      const m = new THREE.Matrix4(), next = ok.map(() => 0), procM = [];
-      for (let j = 0; j < n; j++) {
-        src.getMatrixAt(j, m);
-        if (isProc(j)) { procM.push(m.clone()); continue; }
-        const g = j % ok.length;
-        for (const im of sets[g]) im.setMatrixAt(next[g], m);
-        next[g]++;
-      }
-      sets.flat().forEach((im) => { im.instanceMatrix.needsUpdate = true; this.scene.add(im); });
-      if (procM.length) { procM.forEach((pm, i) => src.setMatrixAt(i, pm)); src.count = procM.length; src.instanceMatrix.needsUpdate = true; }
-      else src.visible = false;
-    });
-  }
-
   knockTree(t, dirX, dirZ) {
     if (t.fallen) return;
     t.fallen = true;

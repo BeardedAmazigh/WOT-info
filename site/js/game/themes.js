@@ -27,7 +27,7 @@ export const THEMES = {
     paint: { ally: ['#b89a6a', '#8a6a44', '#d8c08f'], enemy: ['#6e6a5e', '#4c4a42', '#8c8470'] },
     walls: { plaster: 0xe8c99a, roofSnow: false }, sand: 0xb39a6c,
     tex: { layers: ['sand_01', 'mud_cracked_dry_03', 'dry_ground_01', 'sandstone_cracks', 'dry_ground_rocks', 'gravelly_sand'], scale: [5, 4, 4, 7, 4, 3],
-      tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'cliff_side', procShare: { trees: [0, 0.5], bushes: 0.5 }, plaster: 'clay_plaster', plasterTint: 0xfff0dc, brightness: 1.0, rockBright: 1.5 },
+      tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'cliff_side', plaster: 'clay_plaster', plasterTint: 0xfff0dc, brightness: 1.0, rockBright: 1.5 },
     dust: [0.78, 0.66, 0.48], trackMark: [0.55, 0.42, 0.28], clouds: { count: 10, opacity: 0.18, color: 0xfff8ea }, snowfall: false,
   },
   snow: {

@@ -4,7 +4,7 @@ import * as TX from './textures.js';
 import { upgradeMaterial, triplanarRock } from './phtex.js';
 
 // ---------------------------------------------------------------- helpers
-export function boxUV(geo, scale = 0.5) {
+function boxUV(geo, scale = 0.5) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   g.computeVertexNormals();
   const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
@@ -278,7 +278,6 @@ export function addGrassAndBushes(world, quality, avoid, okSpot) {
   bushes.count = j;
   bushes.castShadow = bushes.receiveShadow = true;
   world.scene.add(bushes);
-  world.bushMesh = bushes;
   return out;
 }
 
