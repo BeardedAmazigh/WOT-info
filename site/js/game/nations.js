@@ -7,6 +7,24 @@
 const D2R = Math.PI / 180;
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
+/**
+ * Gun calibre from damage per shot: damage grows with the shell's mass, roughly calibre squared
+ * (dmg ~ 0.028 x calibre^2: 80 mm ~ 180, 115 mm ~ 370, 130 mm ~ 470, 145 mm ~ 600, 170 mm ~ 800). Rounded to 5 mm.
+ */
+export const caliberFor = (dmg) => Math.round(Math.sqrt(dmg / 0.028) / 5) * 5;
+
+/** Everything that follows from the calibre: barrel size, HE blast, overmatch, recoil and blast effects. */
+function applyCaliber(s, classDims) {
+  const cal = caliberFor(s.ammo.AP.dmg), classCal = caliberFor(CLASSES[s.cls]?.ammo.AP.dmg ?? s.ammo.AP.dmg);
+  s.caliber = cal;
+  s.dims.gunR = +(cal / 1000 * 0.95).toFixed(3);                                         // barrel outer radius ~ bore
+  s.dims.gunLen = +(classDims.gunLen * (cal / classCal) ** 0.5).toFixed(2);              // bigger guns are longer too
+  for (const a of Object.values(s.ammo)) a.cal = cal;
+  s.ammo.HE.pen = Math.round(cal * 0.5);                                                 // HE penetration ~ half the calibre
+  s.ammo.HE.splash = +(3 + cal / 28).toFixed(1);
+  s.blast = +Math.min(1.7, Math.max(0.6, (cal / 115) ** 0.9)).toFixed(2);               // muzzle flash, smoke, recoil, shake
+}
+
 // ---------------------------------------------------------------- class baselines
 export const CLASSES = {
   light: {
@@ -76,11 +94,14 @@ export const NATIONS = {
     name: 'Germany', style: 'Sniper', color: '#c9c9c9',
     blurb: 'The most accurate guns, high penetration and fast shells, good view range. Big, boxy, slower heavies.',
     names: { light: 'Habicht', medium: 'Greif', heavy: 'Bollwerk', td: 'Speer' },
+    // big-calibre heavy and tank destroyer: huge damage per shot, long reloads, thick fronts, slow
+    alpha: { heavy: 600, td: 800 },
     depression: { light: 8, medium: 8, heavy: 7, td: 8 },
     mods: { view: 1.03, disp: 0.9, dispHeavy: 1.02, aimTime: 0.94, bloom: 0.92, dmg: 0.95, dpm: 0.97, pen: 1.07, speed: 1.15, camo: 1, camoHeavy: 0.92, camoTD: 1.1, hp: 1, hpHeavy: 1.08 },
-    armor: { light: 0.9, medium: 0.85, heavy: { ufp: 1.28, lfp: 1.2, side: 1.25, rear: 1.15, tfront: 1.18, tside: 1.22, trear: 1.15, mantlet: 1.15 } },
-    mobility: { heavy: { maxF: 0.85, accel: 0.85, yaw: 0.85, turretSpeed: 0.85 } },
-    massMul: 1, massHeavy: 1.3,
+    armor: { light: 0.9, medium: 0.85, heavy: { ufp: 1.28, lfp: 1.2, side: 1.25, rear: 1.15, tfront: 1.18, tside: 1.22, trear: 1.15, mantlet: 1.15 },
+      td: { ufp: 1.3, lfp: 1.15, tfront: 1.3, mantlet: 1.25, side: 1.1 } },
+    mobility: { heavy: { maxF: 0.85, accel: 0.85, yaw: 0.85, turretSpeed: 0.85 }, td: { maxF: 0.85, accel: 0.85, yaw: 0.85, turretSpeed: 0.8 } },
+    massMul: 1, massHeavy: 1.3, massTD: 1.3,
     special: { key: 'SP', label: 'APCR', kind: 'apcr', dmg: 1, pen: 1.22, speed: 1.3, count: 10, hint: 'Sub-calibre: very fast, high penetration, loses some over distance' },
     shape: { turret: 'slab', pike: false, ufp: 35, ufpHeavy: 62, td: { turret: 'casemate', tx: 0.7 }, dims: {}, heavyDims: { L: 1.12, W: 1.08, H: 1.15, th: 1.15, tl: 1.1, tw: 1.06, wheelR: 1.1 } },
     camo: { pattern: 'ambush', valley: ['#b09a60', '#4c5835', '#6b4a32'], desert: ['#cbb27c', '#8e7046', '#6d5c3c'], snow: ['#e2e5e5', '#8a8f8f', '#b09a60'] },
@@ -100,8 +121,13 @@ function build(nk, ck) {
   s.name = N.names[ck]; s.label = `${N.name} · ${C.label}`;
   // fire power
   const big = ck === 'heavy' || ck === 'td';
-  const dmgMul = big && m.dmgBig ? m.dmgBig : m.dmg;
-  s.reload = +(C.reload * dmgMul / m.dpm).toFixed(2);
+  const natMul = big && m.dmgBig ? m.dmgBig : m.dmg;
+  const dmgMul = N.alpha?.[ck] ? N.alpha[ck] / C.ammo.AP.dmg : natMul;
+  // reload follows damage per shot so damage per minute stays in the class's band; bigger shells cost a
+  // little DPM (x alpha^-0.12), smaller ones gain a little, so high alpha is a trade, not a free upgrade
+  const classDPM = (C.ammo.AP.dmg * 60) / C.reload;
+  const dpm = classDPM * m.dpm * dmgMul ** -0.12;
+  s.reload = +((C.ammo.AP.dmg * dmgMul * 60) / dpm).toFixed(2);
   for (const a of Object.values(s.ammo)) { a.dmg = Math.round(a.dmg * dmgMul); a.speed = Math.round(a.speed * m.speed); }
   s.ammo.AP.pen = Math.round(C.ammo.AP.pen * m.pen);
   const sp = N.special;
@@ -110,7 +136,7 @@ function build(nk, ck) {
   s.ammo.AP.kind = 'ap'; s.ammo.AP.label = 'AP'; s.ammo.HE.kind = 'he'; s.ammo.HE.label = 'HE';
   // gun handling
   s.disp = +(C.disp * (ck === 'heavy' && m.dispHeavy ? m.dispHeavy : m.disp)).toFixed(3);
-  s.aimTime = +(C.aimTime * m.aimTime).toFixed(2);
+  s.aimTime = +(C.aimTime * m.aimTime * (dmgMul / natMul) ** 0.3).toFixed(2); // heavier guns settle slower
   s.bloom = m.bloom;
   s.elev = [-N.depression[ck] * D2R, C.elevUp];
   // scouting
@@ -122,7 +148,7 @@ function build(nk, ck) {
   for (const z of Object.keys(s.armor)) s.armor[z] = Math.round(s.armor[z] * (typeof am === 'number' ? am : am[z] ?? 1));
   // mobility
   for (const grp of [N.mobility.all, N.mobility[ck]]) if (grp) for (const [k, v] of Object.entries(grp)) s[k] = +(s[k] * v).toFixed(3);
-  s.mass = Math.round(C.mass * N.massMul * (ck === 'heavy' && N.massHeavy ? N.massHeavy : 1));
+  s.mass = Math.round(C.mass * N.massMul * (ck === 'heavy' && N.massHeavy ? N.massHeavy : ck === 'td' && N.massTD ? N.massTD : 1));
   // shape
   const sh = N.shape;
   Object.assign(s.dims, { turret: sh.turret, pike: sh.pike, ufp: ck === 'heavy' && sh.ufpHeavy ? sh.ufpHeavy : sh.ufp });
@@ -135,6 +161,7 @@ function build(nk, ck) {
   }
   if (nk === 'germany') s.dims.skirts = true;
   s.camoScheme = N.camo;
+  applyCaliber(s, C.dims);
   return s;
 }
 
@@ -144,7 +171,7 @@ function reward() {
     dims: { L: 7.4, W: 3.7, H: 1.55, trackW: 0.62, wheelR: 0.34, wheels: 7, ufp: 12, tl: 3.9, tw: 2.9, th: 0.72, tx: 0.15, turret: 'wedge', gunLen: 5.6, gunR: 0.1 },
     armor: { ufp: 130, lfp: 70, belly: 20, roof: 30, rear: 45, side: 75, track: 25, tfront: 270, tside: 110, trear: 55, troof: 35, mantlet: 230 },
     maxF: 19, maxR: 8, accel: 4.6, turn: 3.6, yaw: 0.95, view: 380, camo: 0.2, camoMove: 0.55, turretSpeed: 1.0, elevSpeed: 0.5, elev: [-10 * D2R, 0.36],
-    reload: 4.2, aimTime: 1.7, disp: 0.3, bloom: 0.95,
+    reload: 5.0, aimTime: 1.7, disp: 0.3, bloom: 0.95,
     ammo: {
       AP: { dmg: 360, pen: 270, speed: 330, kind: 'ap', label: 'AP' },
       HE: { dmg: 480, pen: 60, speed: 230, splash: 8, kind: 'he', label: 'HE' },
@@ -157,9 +184,11 @@ function reward() {
 export const SPECS = {};
 for (const nk of NATION_KEYS) for (const ck of CLASS_KEYS) SPECS[`${nk}_${ck}`] = build(nk, ck);
 SPECS.strider = reward();
+applyCaliber(SPECS.strider, { gunLen: 5.6 });
 
 /** Shell behaviour by kind, used in hit resolution. */
 export const SHELLS = {
+  // overmatch: a shell whose calibre is over 3x the plate thickness can't ricochet off it
   ap: { ricochet: 70, normal: true },
   apcr: { ricochet: 70, normal: true, falloff: 0.25 },
   heat: { ricochet: 80, normal: false, spacedMul: 3 },

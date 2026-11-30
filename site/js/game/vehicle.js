@@ -583,7 +583,7 @@ export class Vehicle {
     });
     this.recoil += dt;
     const k = this.recoil < 0.05 ? this.recoil / 0.05 : Math.max(0, 1 - (this.recoil - 0.05) / 0.6) ** 2;
-    this.barrel.position.x = -0.5 * k;
+    this.barrel.position.x = -0.5 * k * (this.spec.blast || 1);
   }
 
   collide() {
@@ -698,8 +698,9 @@ export class Vehicle {
     this.lastFire = this.game.time;
     this.recoil = 0;
     this.dispersion *= 1.9;
-    this.pitchV += 0.6 * Math.cos(this.turretYaw);
-    this.rollV -= 0.6 * Math.sin(this.turretYaw);
+    const kick = 0.6 * (this.spec.blast || 1) * Math.sqrt(55 / (this.mass || 55)); // big guns rock light hulls hardest
+    this.pitchV += kick * Math.cos(this.turretYaw);
+    this.rollV -= kick * Math.sin(this.turretYaw);
     return { origin, dir: dir.clone(), vel: dir.multiplyScalar(am.speed), ammoType: this.ammo, ammo: am, owner: this };
   }
 

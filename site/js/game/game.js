@@ -450,7 +450,7 @@ class Game {
     const view = norm((s) => s.view);
     const bar = (l, v) => `<span class="g-pbar"><em>${l}</em><i style="--w:${Math.min(100, v * 100).toFixed(0)}%"></i></span>`;
     const card = (sp, extra = '', locked = false) => `<button type="button" class="g-pcard ${sp.key === this.selectedKey ? 'on' : ''} ${locked ? 'locked' : ''} ${sp.reward ? 'reward' : ''}" data-k="${sp.key}" role="radio" aria-checked="${sp.key === this.selectedKey}" ${locked ? 'aria-disabled="true"' : ''}>
-        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round((-sp.elev[0] * 180) / Math.PI)}°</small>
+        <b>${sp.name}</b><small>${sp.reward ? 'Reward tank' : CLASSES[sp.cls].label} · ${sp.hp} HP · −${Math.round((-sp.elev[0] * 180) / Math.PI)}°<br>${sp.caliber} mm gun · ${sp.ammo.AP.dmg} dmg · ${sp.reload.toFixed(1)} s</small>
         ${extra || `${bar('Armour', armour(sp))}${bar('Firepower', fire(sp))}${bar('Accuracy', acc(sp))}${bar('Mobility', mob(sp))}${bar('View', view(sp))}`}</button>`;
     const nat = this.welcome.querySelector('.g-nations');
     nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}"><b>${N.name}</b><small>${N.style}</small></button>`; }).join('');
@@ -907,10 +907,10 @@ class Game {
     const shell = { pos: shot.origin.clone(), start: shot.origin.clone(), vel: shot.vel, ammoType: shot.ammoType, ammo: shot.ammo, owner: v, pen: shot.ammo.pen, age: 0, ignore: new Set(), ricochets: 0 };
     this.shells.push(shell);
     this.fx.tracer(shell);
-    this.fx.muzzle(shot.origin, shot.dir, v.cls !== 'light');
+    this.fx.muzzle(shot.origin, shot.dir, v.spec.blast || 1);
     const d = shot.origin.distanceTo(this.camera.position);
-    if (this.state !== 'preview') this.audio.cannon(d);
-    if (v === this.player) this.shake = Math.max(this.shake, 0.55);
+    if (this.state !== 'preview') this.audio.cannon(d, v.spec.blast || 1);
+    if (v === this.player) this.shake = Math.max(this.shake, 0.55 * (v.spec.blast || 1));
     else this.shake = Math.max(this.shake, Math.max(0, 0.3 - d / 400));
     return true;
   }
@@ -1001,7 +1001,8 @@ class Game {
         return true;
       }
       // steep hits skid off unless the shell hugely overmatches the plate
-      if (angle > SH.ricochet && s.ricochets < 1 && s.ammo.pen < t * 4) {
+      // overmatch: a shell more than 3x the plate's thickness in calibre bites instead of skidding off
+      if (angle > SH.ricochet && s.ricochets < 1 && (s.ammo.cal || 100) < t * 3) {
         s.vel.reflect(n).multiplyScalar(0.55);
         s.pen *= 0.7;
         s.ricochets++;
@@ -1269,12 +1270,12 @@ class Game {
           const cos = Math.abs(seg.dot(n)), eff = h.object.userData.armor / Math.max(cos, 0.08);
           const ang = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
           if (h.object.userData.spaced) { penLeft -= eff * (SH.spacedMul || 1); continue; }
-          info = { eff, ang, zone: h.object.userData.zone };
+          info = { eff, ang, zone: h.object.userData.zone, armor: h.object.userData.armor };
           break;
         }
         let state = 'neutral';
         if (info) {
-          if (!SH.explosive && info.ang > SH.ricochet) state = 'bad';
+          if (!SH.explosive && info.ang > SH.ricochet && (am.cal || 100) < info.armor * 3) state = 'bad';
           else state = penLeft >= info.eff * 1.12 ? 'good' : penLeft >= info.eff * 0.88 ? 'maybe' : 'bad';
           if (SH.explosive) state = 'he';
         }

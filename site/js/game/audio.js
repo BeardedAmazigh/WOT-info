@@ -69,10 +69,11 @@ export class GameAudio {
     g.gain.setValueAtTime(gain * this.att(dist), t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
     o.connect(g).connect(this.master); o.start(t); o.stop(t + dur + 0.05);
   }
-  cannon(dist = 0) {
+  cannon(dist = 0, size = 1) {
+    // bigger calibres: deeper, longer boom; small guns: sharper crack
     const far = dist > 60;
-    this.noiseHit({ type: 'lowpass', freq: far ? 900 : 3000, sweep: 140, dur: far ? 1.6 : 1.4, gain: 0.9, dist });
-    this.tone({ f0: 95, f1: 30, dur: 0.55, gain: 1.0, dist });
+    this.noiseHit({ type: 'lowpass', freq: (far ? 900 : 3000) / size, sweep: 140, dur: (far ? 1.6 : 1.4) * (0.75 + 0.25 * size), gain: 0.75 + 0.15 * size, dist });
+    this.tone({ f0: 95 / size, f1: 30 / size, dur: 0.45 + 0.12 * size, gain: 0.8 + 0.2 * size, dist });
     if (!far) this.noiseHit({ type: 'highpass', freq: 2500, dur: 0.12, gain: 0.35, dist });
   }
   explosion(dist = 0) {

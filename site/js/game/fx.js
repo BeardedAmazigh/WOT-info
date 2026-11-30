@@ -149,7 +149,8 @@ export class Effects {
   }
 
   muzzle(origin, dir, big = true) {
-    const k = big ? 1 : 0.7;
+    // big: calibre-based blast scale (or a boolean for older callers)
+    const k = typeof big === 'number' ? big : big ? 1 : 0.7;
     for (let i = 0; i < 26; i++) {
       const sp = (2 + Math.random() * 12) * k;
       this.smoke.emit({ x: origin.x + dir.x * Math.random() * 2, y: origin.y + dir.y * Math.random() * 2, z: origin.z + dir.z * Math.random() * 2,
