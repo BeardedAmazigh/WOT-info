@@ -4,6 +4,7 @@ import { startBackground, initTilt, hydrate } from './fx.js';
 import { renderPlayer, renderLoading, renderError } from './player.js';
 import { renderArmory, renderTank } from './armory.js';
 import { ICON, logo } from './icons.js';
+import { GAME_URL } from '../config.js';
 
 const app = $('#app');
 let disposers = [];
@@ -80,7 +81,13 @@ function renderLanding() {
   app.innerHTML = `
     ${topbar(`<a class="brand" href="#/">${logo} <span>TANK<b>INTEL</b></span></a><div class="spacer"></div>`)}
     <main class="shell landing">
-      <section class="stage-wrap"><div class="stage" id="stage"></div></section>
+      <section class="stage-wrap"><div class="stage" id="stage"></div>
+        <a class="play-banner" href="${GAME_URL}" target="_blank" rel="noopener">
+          <span class="pb-tag">Free browser game</span>
+          <b class="stencil">Operation Ironvale</b>
+          <span class="pb-sub">7 vs 7 tank battles · 3 nations · 4 maps</span>
+          <span class="btn primary">▶ Play</span>
+        </a></section>
       <section class="search-panel">
         <div class="eyebrow">World of Tanks · commander dossier</div>
         <h1 class="stencil">Every battle,<br><span class="hl">decoded.</span></h1>
@@ -97,17 +104,17 @@ function renderLanding() {
           <span class="grow"><strong>Armory</strong><span class="muted small">Browse every vehicle, tier I to XI: firepower, armour, mobility and tier rankings</span></span>
           <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
         </a>
+        <a class="card tilt cta reveal" href="${GAME_URL}" target="_blank" rel="noopener" style="--accent:var(--pri)">
+          <span class="cta-icon">${ICON.tank}</span>
+          <span class="grow"><strong>Operation Ironvale</strong><span class="muted small">Play the free 7 vs 7 tank battle game: USSR, USA and German tier X lines on four maps</span></span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+        </a>
         <div id="recent"></div>
       </section>
     </main>
-    <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM · Game textures: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0)</footer>`;
+    <footer class="foot">Fan project, not affiliated with Wargaming.net · Data from the Wargaming public API · WN8 expected values by XVM · <a href="${GAME_URL}" target="_blank" rel="noopener">Play Operation Ironvale</a></footer>`;
 
-  import('./game/game.js').then(({ mountGame }) => {
-    const stage = $('#stage');
-    if (!stage?.isConnected) return;
-    const g = mountGame(stage);
-    disposers.push(() => g.dispose());
-  }).catch((e) => { console.warn('Game unavailable', e); $('#stage')?.classList.add('no-webgl'); });
+  mountTankInto($('#stage'));
   const q = $('#q'), results = $('#results'), msg = $('#msg'), sb = $('#sb');
   let hits = [], sel = -1, timer = 0, ctrl = null;
 
