@@ -43,8 +43,10 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 // ---------------------------------------------------------------- world
 export class World {
   static blockerMat = new THREE.MeshBasicMaterial({ visible: false });
+  static zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
   static fallbackMat = new THREE.MeshStandardMaterial({ color: 0x8a8070, roughness: 0.95 });
   constructor(scene, { seed = 7, quality = 1, theme = 'valley' } = {}) {
+    this.quality = quality;
     this.theme = THEMES[theme] || THEMES.valley;
     const T = this.theme;
     // everything this map creates lives under one group so maps can be swapped
@@ -402,11 +404,13 @@ export class World {
       return { trunk, crown };
     });
     this.trees.forEach((t) => this.setTreeMatrix(t));
+    this.upgradeTrees(lists);
 
     // Defensive positions at the flag
     for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
     addRoadside(this, this.road);
     this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3, okSpot);
+    this.upgradeBushes();
     // spatial hash for camouflage queries
     this.bushGrid = new Map();
     for (const b of this.bushes) {
@@ -473,10 +477,99 @@ export class World {
     if (t.fall > 0) q.premultiply(new THREE.Quaternion().setFromAxisAngle(t.axis, t.fall * 1.45));
     m.compose(new THREE.Vector3(t.x, t.y, t.z), q, new THREE.Vector3(t.s, t.s, t.s));
     const tm = this.treeMeshes[t.sp];
-    tm.trunk.setMatrixAt(t.i, m);
-    tm.crown.setMatrixAt(t.i, m);
+    // trees drawn by a model hide their procedural instance (zero scale); procedural ones (mm = -1) keep it
+    const pm = tm.models && t.mm >= 0 ? World.zeroM : m;
+    tm.trunk.setMatrixAt(t.i, pm);
+    tm.crown.setMatrixAt(t.i, pm);
     tm.trunk.instanceMatrix.needsUpdate = tm.crown.instanceMatrix.needsUpdate = true;
+    if (tm.models && t.mm >= 0) for (const im of tm.models[t.mm]) { im.setMatrixAt(t.mj, m); im.instanceMatrix.needsUpdate = true; }
   }
+  /** Instanced copies of a model, one InstancedMesh per part (cut-out leaves stay opaque-sorted for instancing). */
+  instancedFrom(src, n) {
+    src.updateMatrixWorld(true);
+    const out = [];
+    src.traverse((o) => {
+      if (!o.isMesh) return;
+      // compressed models store positions/normals as normalized integers: unpack to floats before baking the transform
+      const geo = new THREE.BufferGeometry();
+      for (const [name, at] of Object.entries(o.geometry.attributes)) {
+        if (at.array instanceof Float32Array && !at.normalized && !at.isInterleavedBufferAttribute) { geo.setAttribute(name, at.clone()); continue; }
+        const f = new Float32Array(at.count * at.itemSize);
+        for (let i = 0; i < at.count; i++) for (let c = 0; c < at.itemSize; c++) f[i * at.itemSize + c] = at.getComponent ? at.getComponent(i, c) : [at.getX(i), at.getY(i), at.getZ(i), at.getW(i)][c];
+        geo.setAttribute(name, new THREE.BufferAttribute(f, at.itemSize));
+      }
+      if (o.geometry.index) geo.setIndex(o.geometry.index.clone());
+      geo.applyMatrix4(o.matrixWorld);
+      const mats = (Array.isArray(o.material) ? o.material : [o.material]).map((m0) => {
+        const m = m0.clone();
+        if (m.transparent || m.alphaTest > 0 || m.map?.format === THREE.RGBAFormat) { m.transparent = false; m.alphaTest = Math.max(m.alphaTest, 0.45); m.side = THREE.DoubleSide; }
+        return m;
+      });
+      const im = new THREE.InstancedMesh(geo, mats.length === 1 ? mats[0] : mats, Math.max(1, n));
+      im.count = n;
+      im.castShadow = im.receiveShadow = true;
+      im.frustumCulled = false;
+      out.push(im);
+    });
+    return out;
+  }
+  /** On phones, skip the heavier vegetation variants (keeping at least the lightest one). */
+  lightest(entries) {
+    if (this.quality >= 1) return entries.map(([n]) => n);
+    const light = entries.filter(([, m]) => m.tris <= 900);
+    return (light.length ? light : entries.sort((a, b) => a[1].tris - b[1].tris).slice(0, 1)).map(([n]) => n);
+  }
+  /** Swap the procedural trees of each species for Sketchfab tree models once they've loaded. */
+  upgradeTrees(lists) {
+    for (let k = 0; k < this.treeMeshes.length; k++) {
+      const names = this.lightest(Object.entries(MODELS).filter(([, m]) => m.kind === 'tree' && m.slot === k && m.maps.includes(this.theme.key)));
+      if (!names.length || !lists[k].length) continue;
+      Promise.all(names.map(loadModel)).then((srcs) => {
+        if (this.disposed) return;
+        const ok = srcs.filter(Boolean);
+        if (!ok.length) return;
+        const groups = ok.map(() => []), keep = this.theme.tex.procShare?.trees?.[k] || 0;
+        lists[k].forEach((t, i) => {
+          if (keep && ((i * 0.618) % 1) < keep) { t.mm = -1; return; } // this one stays procedural
+          const g = i % ok.length; t.mm = g; t.mj = groups[g].length; groups[g].push(t);
+        });
+        const tm = this.treeMeshes[k];
+        tm.models = ok.map((src, g) => this.instancedFrom(src, groups[g].length));
+        tm.models.flat().forEach((im) => this.scene.add(im));
+        for (const t of lists[k]) this.setTreeMatrix(t);
+        if (!keep) tm.trunk.visible = tm.crown.visible = false;
+      });
+    }
+  }
+  /** Same for bushes: keep every bush where it is (camouflage spots), just change what it looks like. */
+  upgradeBushes() {
+    const src = this.bushMesh, n = src?.count || 0;
+    const names = this.lightest(Object.entries(MODELS).filter(([, m]) => m.kind === 'bush' && m.maps.includes(this.theme.key)));
+    if (!n || !names.length) return;
+    Promise.all(names.map(loadModel)).then((srcs) => {
+      if (this.disposed) return;
+      const ok = srcs.filter(Boolean);
+      if (!ok.length) return;
+      // some maps keep part of the procedural bushes for variety: those are packed at the front of the original mesh
+      const keep = this.theme.tex.procShare?.bushes || 0;
+      const isProc = (j) => keep && ((j * 0.618) % 1) < keep;
+      const counts = ok.map(() => 0);
+      for (let j = 0; j < n; j++) if (!isProc(j)) counts[j % ok.length]++;
+      const sets = ok.map((s, g) => this.instancedFrom(s, counts[g]));
+      const m = new THREE.Matrix4(), next = ok.map(() => 0), procM = [];
+      for (let j = 0; j < n; j++) {
+        src.getMatrixAt(j, m);
+        if (isProc(j)) { procM.push(m.clone()); continue; }
+        const g = j % ok.length;
+        for (const im of sets[g]) im.setMatrixAt(next[g], m);
+        next[g]++;
+      }
+      sets.flat().forEach((im) => { im.instanceMatrix.needsUpdate = true; this.scene.add(im); });
+      if (procM.length) { procM.forEach((pm, i) => src.setMatrixAt(i, pm)); src.count = procM.length; src.instanceMatrix.needsUpdate = true; }
+      else src.visible = false;
+    });
+  }
+
   knockTree(t, dirX, dirZ) {
     if (t.fallen) return;
     t.fallen = true;

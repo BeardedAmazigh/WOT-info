@@ -1,10 +1,5 @@
 # 3D model credits
 
-Scenery models used by the mini game, from Sketchfab, licensed CC BY 4.0
-(https://creativecommons.org/licenses/by/4.0/). They were resized, re-centred and compressed
-(tools/build_models.mjs); otherwise unchanged. The full list with links is in manifest.json and on the
-site's Credits page (#/credits).
-
 - [Low-poly Brick House](https://sketchfab.com/3d-models/none-ea82ea891829493aadeea889cd473e89) by Vitalii.Sandula (CC Attribution)
 - [Rural Brick House with Barn and Chicken Coop](https://sketchfab.com/3d-models/none-4708a315b2ff42d08c55c6f5d5ca7c21) by Vitalii.Sandula (CC Attribution)
 - [Old russian house](https://sketchfab.com/3d-models/none-2563eceda94a4ff8b429c82ffda23fae) by Tim0 (CC Attribution)
@@ -27,3 +22,15 @@ site's Credits page (#/credits).
 - [M725 Military Ambulance](https://sketchfab.com/3d-models/none-fbeafdb305114e4eb331d1b69d5fe094) by kryik1023 (CC Attribution)
 - [Hay bales](https://sketchfab.com/3d-models/none-d6e087f9a2a9416c94918f0503943c17) by zbrojmistrz (CC Attribution)
 - [Log Pile (Game Ready / 2K PBR)](https://sketchfab.com/3d-models/none-3f4205a30a7d4adda50c775fb8cce06c) by meerschaumdigital (CC Attribution)
+- [Pine Tree [Game-ready]](https://sketchfab.com/3d-models/none-dc3fbd9205cf4027a4455d1f415e0478) by Wenedi (CC Attribution)
+- [Low Poly Forest Tree Pack](https://sketchfab.com/3d-models/none-5ff5a51e74324845a4e4905f182dfb2b) by 99.Miles (CC Attribution)
+- [Oak Tree](https://sketchfab.com/3d-models/none-c122f53cdc39492f8d5280aedba42892) by WilliamDodds (CC Attribution)
+- [Snow Pine Tree and Bush Pack LOWPOLY](https://sketchfab.com/3d-models/none-7afc4ca23dd84adea90dc0ba8506c500) by evan4129 (CC Attribution)
+- [Low Poly: Dead Tree](https://sketchfab.com/3d-models/none-addc2aef9e534a93a8798320fea440ef) by clintonabbott.art (CC Attribution)
+- [Dead Tree](https://sketchfab.com/3d-models/none-33ccce6111604656a4b5709483670ec3) by MaX3Dd (CC Attribution)
+- [Palm Trees](https://sketchfab.com/3d-models/none-55690379305145488e20afb05fc687e6) by yadrogames (CC Attribution)
+- [Cactus | Pack](https://sketchfab.com/3d-models/none-588596f1601d48e6ad4cb24b31c3f33c) by yadrogames (CC Attribution)
+- [Stylized Bush](https://sketchfab.com/3d-models/none-9d9ce79d3ae040619e96d5b22c7de1a6) by danielpetrov (CC Attribution)
+- [Fern Bush](https://sketchfab.com/3d-models/none-0237b39ed63741c1a802d33811fdaaa8) by patriciateal01 (CC Attribution)
+- [Low poly Bush (Buxus)](https://sketchfab.com/3d-models/none-d3383bb111bc49d6a9d6cfe810e3058b) by arekusandoru.kurobe (CC Attribution)
+- [Tumbleweed](https://sketchfab.com/3d-models/none-e9fa341c64fe4626b5d5b0052b0c0b64) by biggreenorange (CC Attribution)

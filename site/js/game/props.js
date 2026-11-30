@@ -278,6 +278,7 @@ export function addGrassAndBushes(world, quality, avoid, okSpot) {
   bushes.count = j;
   bushes.castShadow = bushes.receiveShadow = true;
   world.scene.add(bushes);
+  world.bushMesh = bushes;
   return out;
 }
 
