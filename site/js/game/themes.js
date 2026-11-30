@@ -45,5 +45,20 @@ export const THEMES = {
       tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'rock_boulder_dry', plaster: 'white_plaster_02', plasterTint: 0xf0ece4, brightness: 0.82, rockBright: 1.05 },
     dust: [0.92, 0.94, 0.97], trackMark: [0.55, 0.57, 0.6], clouds: { count: 40, opacity: 0.5, color: 0xdde3ea }, snowfall: true,
   },
+  city: {
+    key: 'city', name: 'Old Town', blurb: 'Streets, squares and boulevards', city: true,
+    terrain: { amp: 3, bumps: 0.6, dunes: 0, river: 0, waterAbove: -30 },
+    ground: { grass: ['#4f5e30', '#66763a'], dry: ['#8d877c', '#9a948a'], mud: '#7a766e', bed: '#3b3626', rock: ['#5f5b53', '#7a756b'], road: '#6d6860' },
+    sky: { top: '#66788c', mid: '#b4b1a8', bot: '#8c877c' }, fog: 0xa9a79f, fogNear: 180, fogFar: 950,
+    sun: { color: 0xfff0d8, intensity: 2.4, dir: [-0.5, 0.7, 0.35] }, hemi: { sky: 0xd0d8e2, ground: 0x5a5448, intensity: 0.8 },
+    water: 'water', trees: ['leaf', 'leaf', 'birch', 'pine'], treeCount: 420, house: 'euro',
+    rock: { tone: [1.02, 1, 0.95], top: '#5a6040', topAmount: 0.4, base: 0.44 },
+    grass: { hue: 0.22, sat: 0.42, light: 0.55, count: 9000 }, bush: [0.22, 0.34, 0.13], leaf: [0.22, 0.34, 0.13], pine: [0.13, 0.24, 0.12],
+    paint: { ally: ['#4a5636', '#5b4a32', '#20241a'], enemy: ['#6b675c', '#4b4840', '#857c66'] },
+    walls: { plaster: 0xffffff, roofSnow: false }, sand: 0x8c7d5c,
+    tex: { layers: ['leafy_grass', 'concrete_floor_worn_001', 'brown_mud_02', 'aerial_rocks_02', 'pavement_02', 'cobblestone_floor_04'], scale: [4, 4, 3, 7, 3.2, 3],
+      tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], rock: 'rock_boulder_dry', plaster: 'white_plaster_02', plasterTint: 0xf3eee4, brightness: 1.1, rockBright: 1.6 },
+    dust: [0.5, 0.48, 0.44], trackMark: [0.2, 0.19, 0.17], clouds: { count: 40, opacity: 0.35, color: 0xf2f2f2 }, snowfall: false,
+  },
 };
-export const THEME_KEYS = ['valley', 'desert', 'snow'];
+export const THEME_KEYS = ['valley', 'desert', 'snow', 'city'];

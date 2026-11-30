@@ -132,6 +132,12 @@ class AI {
       if (this.elevT > 8) this.elevT = 0;
     } else this.elevT = 0;
 
+    // city: follow the streets instead of driving into buildings (re-planned twice a second)
+    if (target && g.world.city) {
+      this.wpT = (this.wpT || 0) - dt;
+      if (this.wpT <= 0 || !this.wp || this.wpGoal?.distanceToSquared(target) > 25) { this.wp = g.world.waypoint(v.pos, target); this.wpGoal = target.clone(); this.wpT = 0.5; }
+      target = this.wp;
+    }
     let steer = 0;
     if (faceDir) {
       const want = Math.atan2(-faceDir.z, faceDir.x) + (v.cls === 'heavy' && !v.elevNeed ? 0.35 * this.strafe : 0);
@@ -261,7 +267,7 @@ class Game {
   // ---------------------------------------------------------------- maps
   makeWorld(key) {
     const T = THEMES[key], sc = this.scene;
-    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37 }[key], quality: this.quality, theme: key });
+    const w = new World(sc, { seed: { valley: 11, desert: 23, snow: 37, city: 53 }[key], quality: this.quality, theme: key });
     sc.fog.color.setHex(T.fog); sc.fog.near = T.fogNear; sc.fog.far = T.fogFar;
     this.sun.color.setHex(T.sun.color); this.sun.intensity = T.sun.intensity;
     this.sunDir = new THREE.Vector3(...T.sun.dir).normalize();
@@ -438,7 +444,7 @@ class Game {
   }
 
   rewardWins() { return store.get('game:wins', {}) || {}; }
-  rewardUnlocked() { return /[?&]unlock\b/.test(location.search) || THEME_KEYS.every((k) => this.rewardWins()[k]); }
+  rewardUnlocked() { return /[?&]unlock\b/.test(location.search) || THEME_KEYS.filter((k) => this.rewardWins()[k]).length >= 3; }
 
   drawPicker() {
     const all = Object.values(SPECS);
@@ -456,7 +462,7 @@ class Game {
     nat.innerHTML = NATION_KEYS.map((k) => { const N = NATIONS[k]; return `<button type="button" class="g-ncard ${k === this.selNation ? 'on' : ''}" data-n="${k}" style="--nc:${N.color}" role="tab" aria-selected="${k === this.selNation}"><b>${N.name}</b><small>${N.style}</small></button>`; }).join('');
     this.welcome.querySelector('.g-nblurb').textContent = `${NATIONS[this.selNation].blurb} Special round: ${NATIONS[this.selNation].special.label} (${NATIONS[this.selNation].special.hint.toLowerCase()}).`;
     const unlocked = this.rewardUnlocked(), wins = this.rewardWins();
-    const lockInfo = `<span class="g-lock">🔒 Win on every map</span>${THEME_KEYS.map((k) => `<span class="g-lockmap ${wins[k] ? 'done' : ''}">${wins[k] ? '✓' : '·'} ${THEMES[k].name}</span>`).join('')}`;
+    const lockInfo = `<span class="g-lock">🔒 Win on 3 different maps</span>${THEME_KEYS.map((k) => `<span class="g-lockmap ${wins[k] ? 'done' : ''}">${wins[k] ? '✓' : '·'} ${THEMES[k].name}</span>`).join('')}`;
     const el = this.welcome.querySelector('.g-pick');
     el.innerHTML = CLASS_KEYS.map((ck) => card(SPECS[`${this.selNation}_${ck}`])).join('') + card(SPECS.strider, unlocked ? '' : lockInfo, !unlocked);
     nat.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => {
@@ -657,9 +663,9 @@ class Game {
     if (o.result === 'win') {
       const before = this.rewardUnlocked(), wins = this.rewardWins();
       if (!wins[this.mapKey]) { wins[this.mapKey] = 1; store.set('game:wins', wins); }
-      const left = THEME_KEYS.filter((k) => !wins[k]).map((k) => THEMES[k].name);
+      const left = Math.max(0, 3 - THEME_KEYS.filter((k) => wins[k]).length);
       unlockNote = !before && this.rewardUnlocked() ? '<p class="g-unlock">🐉 Reward unlocked: the <b>Strider</b> is now in your garage!</p>'
-        : !before ? `<p class="g-unlock small">Strider reward: win on ${left.join(' and ')} to unlock.</p>` : '';
+        : !before ? `<p class="g-unlock small">Strider reward: win on ${left} more map${left === 1 ? '' : 's'} to unlock.</p>` : '';
       this.drawPicker();
     }
     this.menu(`<h3 class="stencil g-res-${o.result}">${title}</h3><p class="g-reason">${o.reason}</p>${unlockNote}

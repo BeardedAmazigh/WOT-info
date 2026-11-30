@@ -13,6 +13,8 @@ ASSETS = [
     'leafy_grass', 'grass_ground', 'brown_mud_02', 'aerial_rocks_02', 'forest_ground_04',
     'sand_01', 'dry_ground_rocks', 'mud_cracked_dry_03', 'sandstone_cracks', 'gravelly_sand', 'dry_ground_01',
     'snow_02', 'snow_01', 'snow_03', 'rock_face_03',
+    # city: cobbled streets, paved sidewalks and squares, worn concrete yards
+    'cobblestone_floor_04', 'pavement_02', 'concrete_floor_worn_001',
     # props
     'rock_boulder_dry', 'cliff_side', 'white_plaster_02', 'red_brick_03', 'clay_roof_tiles_02', 'clay_plaster', 'rustic_stone_wall_02', 'wood_planks',
 ]

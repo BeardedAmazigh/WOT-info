@@ -3,6 +3,7 @@ import { terrainLayers, terrainMaterial } from './phtex.js';
 import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoadside, addClouds, propMaterials } from './props.js';
 import { waterNormals } from './textures.js';
 import { THEMES } from './themes.js';
+import { cityLayout, buildCity, cityWaypoint } from './city.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -59,6 +60,11 @@ export class World {
     const ctrl = [[0, 385], [30, 300], [-28, 210], [20, 120], [-10, 50], [CAP.x, CAP.y], [14, -70], [-26, -160], [22, -250], [0, -380]];
     const curve = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)));
     this.road = curve.getSpacedPoints(220).map((v) => [v.x, v.z]);
+    this.capPos = CAP;
+    if (T.city) { // city map: lay out streets and blocks first so the ground can follow them
+      this.city = cityLayout(rng, { cap: CAP, spawns: [SPAWN_PLAYER, SPAWN_ENEMY] });
+      this.roadDist = (x, z) => this.city.streetDist(x, z);
+    }
 
     // Height field
     const S = N + 1;
@@ -101,6 +107,7 @@ export class World {
       else if (n.y < 0.76) t = 3;
       else if (fbm(x * 0.03 + 9, z * 0.03 - 4, 2) > 0.22) t = 4;
       if (t !== 2 && this.roadDist(x, z) < 3.4) t = 5;
+      if (this.city?.inCity(x, z)) t = this.city.ground(x, z);
       type[iz * S + ix] = t;
     }
     this.type = type;
@@ -114,6 +121,9 @@ export class World {
     this.buildProps(quality);
     this.buildMinimap();
   }
+
+  /** AI routing helper: next point to drive to (city streets), or the target itself. */
+  waypoint(from, to) { return this.city ? cityWaypoint(this.city, from, to) : to; }
 
   roadDist(x, z) {
     let best = Infinity;
@@ -272,12 +282,14 @@ export class World {
       if (Math.hypot(x - SPAWN_PLAYER.x, z - SPAWN_PLAYER.y) < clear || Math.hypot(x - SPAWN_ENEMY.x, z - SPAWN_ENEMY.y) < clear) return false;
       if (Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 8) return false;
       if (this.roadDist(x, z) < 6 || nearHouse(x, z, 4)) return false;
+      if (this.city?.inCity(x, z) && !this.city.green(x, z)) return false;
       const t = this.groundAt(x, z);
       return t !== 2 && t !== 1;
     };
 
-    // Village: ruined houses lining the road, plus a few isolated ruins
-    const along = [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
+    // Village: ruined houses lining the road, plus a few isolated ruins (the city builds its own blocks instead)
+    if (this.city) buildCity(this, rng);
+    const along = this.city ? [] : [[0.12, 1], [0.15, -1], [0.18, 1], [0.21, -1], [0.38, 1], [0.41, -1], [0.44, 1], [0.6, -1], [0.63, 1], [0.66, -1], [0.82, 1], [0.85, -1], [0.88, 1]];
     for (const [f, side] of along) {
       const i = Math.floor(f * (this.road.length - 2)) + 1;
       const [ax, az] = this.road[i - 1], [bx, bz] = this.road[i];
@@ -286,31 +298,40 @@ export class World {
       if (this.groundAt(x, z) === 2 || Math.hypot(x - CAP.x, z - CAP.y) < CAP_R + 10) continue;
       this.houses.push(addHouse(this, x, z, Math.atan2(-(bz - az), bx - ax) + (rng() - 0.5) * 0.2, rng() < 0.3, this.theme.house));
     }
-    for (let k = 0, tries = 0; k < 4 && tries < 300; tries++) {
+    for (let k = 0, tries = 0; k < (this.city ? 0 : 4) && tries < 300; tries++) {
       const x = (rng() - 0.5) * (MAP - 120), z = (rng() - 0.5) * (MAP - 140);
       if (!okSpot(x, z, 45) || this.normalAt(x, z).y < 0.93) continue;
       k++;
       this.houses.push(addHouse(this, x, z, rng() * Math.PI, true, this.theme.house));
     }
 
-    addRocks(this, okSpot, Math.round(120 * (0.7 + 0.3 * quality)));
+    addRocks(this, okSpot, Math.round((this.city ? 30 : 120) * (0.7 + 0.3 * quality)));
 
     // Forest: pines and broadleaf trees, instanced per species and knockable
     const species = treeSpecies(rng, this.theme), M = propMaterials(this.theme);
     const nTrees = Math.round(this.theme.treeCount * quality);
-    const lists = species.map(() => []);
+    const lists = species.map(() => []), self = this;
     const byGroup = [0, 1].map((g) => species.map((sp, k) => (sp.group === g ? k : -1)).filter((k) => k >= 0));
     this.trees = [];
     for (let tries = 0; this.trees.length < nTrees && tries < 30000; tries++) {
       const x = (rng() - 0.5) * MAP, z = (rng() - 0.5) * MAP;
-      if (!okSpot(x, z, 30) || this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < (this.theme.key === 'desert' ? 0.12 : 0.02)) continue;
+      const urban = this.city?.inCity(x, z);
+      if (!okSpot(x, z, 30) || (!urban && this.fbm(x * 0.012 + 3, z * 0.012 + 7, 2) < (this.theme.key === 'desert' ? 0.12 : 0.02))) continue;
       // conifers/palms and broadleaf/cacti grow in separate patches; within a patch the species is mixed
       const grp = byGroup[this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1].length ? (this.fbm(x * 0.02 - 11, z * 0.02 + 5, 2) > 0 ? 0 : 1) : 0;
       const sp = byGroup[grp][Math.floor(rng() * byGroup[grp].length)];
-      const t = { x, z, y: this.heightAt(x, z) - 0.25, s: 0.75 + rng() * 0.55, rot: rng() * 6.28, fallen: false, fall: 0, axis: new THREE.Vector3(1, 0, 0), sp, i: lists[sp].length };
+      addTree(x, z, sp);
+    }
+    // city: a row of plane trees down the boulevard's central strip
+    if (this.city) for (let z = -this.city.EXTENT + 12; z < this.city.EXTENT - 12; z += 14) {
+      if (Math.hypot(z - CAP.y, 0) < 64 || this.city.LINES.some((L) => Math.abs(z - L) < 12)) continue;
+      addTree((rng() - 0.5) * 0.6, z, byGroup[1][0] ?? 0);
+    }
+    function addTree(x, z, sp) {
+      const t = { x, z, y: self.heightAt(x, z) - 0.25, s: 0.75 + rng() * 0.55, rot: rng() * 6.28, fallen: false, fall: 0, axis: new THREE.Vector3(1, 0, 0), sp, i: lists[sp].length };
       lists[sp].push(t);
-      this.trees.push(t);
-      this.colliders.push({ x, z, r: 0.55 * t.s, kind: 'tree', ref: t });
+      self.trees.push(t);
+      self.colliders.push({ x, z, r: 0.55 * t.s, kind: 'tree', ref: t });
     }
     this.treeMeshes = species.map((spc, k) => {
       const n = Math.max(1, lists[k].length);
@@ -325,8 +346,8 @@ export class World {
 
     // Defensive positions at the flag
     for (let k = 0; k < 4; k++) addSandbags(this, CAP.x, CAP.y, CAP_R - 5, k * Math.PI / 2 + 0.6);
-    addRoadside(this, this.road);
-    this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3, okSpot);
+    if (!this.city) addRoadside(this, this.road);
+    this.bushes = addGrassAndBushes(this, quality, (x, z) => this.roadDist(x, z) < 4.5 || nearHouse(x, z, 0.5) || Math.hypot(x - CAP.x, z - CAP.y) < 3 || (this.city?.inCity(x, z) && !this.city.green(x, z)), okSpot);
     // spatial hash for camouflage queries
     this.bushGrid = new Map();
     for (const b of this.bushes) {
@@ -468,7 +489,11 @@ export class World {
     g.fillStyle = this.theme.key === 'snow' ? 'rgba(40,60,45,0.6)' : 'rgba(30,40,24,0.55)';
     for (const t of this.trees) g.fillRect(((t.x + MAP / 2) / MAP) * size - 1, ((t.z + MAP / 2) / MAP) * size - 1, 2, 2);
     g.fillStyle = 'rgba(200,190,170,0.8)';
-    for (const o of this.colliders) if (o.kind !== 'tree') g.fillRect(((o.x + MAP / 2) / MAP) * size - 1, ((o.z + MAP / 2) / MAP) * size - 1, 2, 2);
+    const px = (v) => ((v + MAP / 2) / MAP) * size;
+    if (this.city) { // building footprints
+      g.fillStyle = 'rgba(70,62,54,0.95)';
+      for (const b of this.city.buildings) g.fillRect(px(b.minx), px(b.minz), px(b.maxx) - px(b.minx), px(b.maxz) - px(b.minz));
+    } else for (const o of this.colliders) if (o.kind !== 'tree') g.fillRect(px(o.x) - 1, px(o.z) - 1, 2, 2);
     this.minimap = c;
   }
 }
