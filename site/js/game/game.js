@@ -3,7 +3,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { skyEnvironment, makeSunFlare, makeGradePass, aoSafe } from './lighting.js';
 import { THEMES, THEME_KEYS } from './themes.js';
 import { World, MAP, SPAWN_PLAYER, SPAWN_ENEMY, CAP, CAP_R } from './world.js';
 import { Vehicle, SPECS } from './vehicle.js';
@@ -212,7 +213,7 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ antialias: !small, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.25 : 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
@@ -221,19 +222,19 @@ class Game {
 
     const scene = (this.scene = new THREE.Scene());
     scene.fog = new THREE.Fog(0x9a8f7a, 220, 1100);
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = this.envTex;
-    pmrem.dispose();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 4000);
     scene.add((this.hemi = new THREE.HemisphereLight(0xc9d4e0, 0x4a4030, 0.75)));
     const sun = (this.sun = new THREE.DirectionalLight(0xffe2b8, 2.6));
     sun.castShadow = true;
-    sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
-    Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.05;
+    // shadow box follows the camera's focus; desktop gets a large, sharp map
+    const SH = small ? 1024 : 4096, ext = small ? 70 : 110;
+    sun.shadow.mapSize.set(SH, SH);
+    Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 500 });
+    sun.shadow.bias = -0.0003;
+    sun.shadow.normalBias = 0.04;
     scene.add(sun, sun.target);
+    this.flare = makeSunFlare(small ? 0.7 : 1);
+    scene.add(this.flare);
     this.sunDir = new THREE.Vector3(-0.55, 0.62, 0.42).normalize();
 
     this.quality = small ? 0.6 : 1;
@@ -243,9 +244,19 @@ class Game {
     this.ray = new THREE.Raycaster();
 
     if (!small) {
-      this.composer = new EffectComposer(this.renderer);
+      // multisampled HDR target keeps edges anti-aliased through the effects chain
+      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.4, 0.85));
+      // ambient occlusion: contact shading where tanks meet the ground, under trees, in street corners
+      this.ao = aoSafe(new GTAOPass(scene, this.camera, 1, 1), scene);
+      this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.5, thickness: 2.5, scale: 1.1, samples: 12 });
+      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+      this.ao.blendIntensity = 0.85;
+      this.composer.addPass(this.ao);
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.5, 1.15));
+      this.grade = makeGradePass();
+      this.composer.addPass(this.grade);
       this.composer.addPass(new OutputPass());
     }
 
@@ -271,7 +282,11 @@ class Game {
     sc.fog.color.setHex(T.fog); sc.fog.near = T.fogNear; sc.fog.far = T.fogFar;
     this.sun.color.setHex(T.sun.color); this.sun.intensity = T.sun.intensity;
     this.sunDir = new THREE.Vector3(...T.sun.dir).normalize();
-    this.hemi.color.setHex(T.hemi.sky); this.hemi.groundColor.setHex(T.hemi.ground); this.hemi.intensity = T.hemi.intensity;
+    // sky light comes from the sky itself (image-based lighting); the hemisphere light only tops it up
+    this.envTex?.dispose();
+    this.envTex = sc.environment = skyEnvironment(this.renderer, T.atmo, this.sunDir, T.ground.grass[0]);
+    this.hemi.color.setHex(T.hemi.sky); this.hemi.groundColor.setHex(T.hemi.ground); this.hemi.intensity = T.hemi.intensity * 0.35;
+    this.renderer.toneMappingExposure = T.atmo.exposure;
     return w;
   }
   loadMap(key) {
@@ -1533,10 +1548,15 @@ class Game {
     this.updateCamera(dt);
 
     // sun shadow follows the action
-    const focus = (this.player.alive || !this.spectate ? this.player : this.spectate).pos;
+    // centre the shadow box a little ahead of the camera, snapped to shadow texels so edges don't shimmer
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const focus = (this.player.alive || !this.spectate ? this.player : this.spectate).pos.clone().addScaledVector(fwd, this.sniper ? 60 : 30);
+    const texel = (this.sun.shadow.camera.right * 2) / this.sun.shadow.mapSize.x;
+    focus.x = Math.round(focus.x / texel) * texel; focus.z = Math.round(focus.z / texel) * texel;
     this.sun.target.position.copy(focus);
-    this.sun.position.copy(focus).addScaledVector(this.sunDir, 150);
+    this.sun.position.copy(focus).addScaledVector(this.sunDir, 220);
     this.world.sky.position.copy(this.camera.position);
+    this.flare.position.copy(this.camera.position).addScaledVector(this.sunDir, 1800);
     this.fx.setFog(this.scene.fog, this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
 
     if (this.state !== 'preview') {

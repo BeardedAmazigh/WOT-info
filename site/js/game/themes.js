@@ -1,10 +1,11 @@
 /** Visual and terrain settings for each battlefield. Gameplay rules are identical on every map. */
 export const THEMES = {
   valley: {
+    atmo: { turbidity: 4.5, rayleigh: 1.9, mie: 0.006, mieG: 0.8, gain: 0.9, envGain: 0.55, exposure: 1.0 },
     key: 'valley', name: 'Ironvale Valley', blurb: 'Green hills, river fords, villages',
     terrain: { amp: 21, bumps: 3.5, dunes: 0, river: 7, waterAbove: 1.3 },
     ground: { grass: ['#4b5a2c', '#66763a'], dry: ['#7d7548', '#948a58'], mud: '#4a3d2b', bed: '#3b3626', rock: ['#5f5b53', '#7a756b'], road: '#7d6a4b' },
-    sky: { top: '#4d6276', mid: '#9a8f7a', bot: '#6d6252' }, fog: 0x9a8f7a, fogNear: 220, fogFar: 1100,
+    sky: { top: '#4d6276', mid: '#9a8f7a', bot: '#6d6252' }, fog: 0xc4cbd0, fogNear: 240, fogFar: 1150,
     sun: { color: 0xffe2b8, intensity: 2.6, dir: [-0.55, 0.62, 0.42] }, hemi: { sky: 0xc9d4e0, ground: 0x4a4030, intensity: 0.75 },
     water: 'water', trees: ['pine', 'fir', 'leaf', 'birch'], treeCount: 760, house: 'euro',
     rock: { tone: [1.04, 1, 0.92], top: '#4f5a2c', topAmount: 0.6, base: 0.42 },
@@ -16,10 +17,11 @@ export const THEMES = {
     dust: [0.52, 0.45, 0.33], trackMark: [0.17, 0.13, 0.09], clouds: { count: 34, opacity: 0.3, color: 0xffffff }, snowfall: false,
   },
   desert: {
+    atmo: { turbidity: 10, rayleigh: 1.0, mie: 0.012, mieG: 0.85, gain: 0.95, envGain: 0.6, exposure: 0.95 },
     key: 'desert', name: 'Sandstorm Basin', blurb: 'Dunes, sandstone and an oasis wadi',
     terrain: { amp: 16, bumps: 2.5, dunes: 7, river: 5, waterAbove: 0.6 },
     ground: { grass: ['#bd9762', '#cfa974'], dry: ['#a9844f', '#bb945e'], mud: '#9c7a52', bed: '#8a6a48', rock: ['#a0704e', '#bf8d62'], road: '#a88758' },
-    sky: { top: '#5f8fc4', mid: '#e6d0a6', bot: '#c8ac80' }, fog: 0xdcc49a, fogNear: 260, fogFar: 1300,
+    sky: { top: '#5f8fc4', mid: '#e6d0a6', bot: '#c8ac80' }, fog: 0xdccdb0, fogNear: 260, fogFar: 1300,
     sun: { color: 0xfff1d6, intensity: 2.6, dir: [-0.35, 0.82, 0.3] }, hemi: { sky: 0xdde8f5, ground: 0x8a6a4c, intensity: 0.7 },
     water: 'water', trees: ['palm', 'palm', 'acacia', 'cactus'], treeCount: 300, house: 'adobe',
     rock: { tone: [1.18, 0.9, 0.7], top: '#d9b47e', topAmount: 0.35, base: 0.5 },
@@ -31,10 +33,11 @@ export const THEMES = {
     dust: [0.78, 0.66, 0.48], trackMark: [0.55, 0.42, 0.28], clouds: { count: 10, opacity: 0.18, color: 0xfff8ea }, snowfall: false,
   },
   snow: {
+    atmo: { turbidity: 16, rayleigh: 3.2, mie: 0.02, mieG: 0.7, gain: 0.85, envGain: 0.6, exposure: 0.9 },
     key: 'snow', name: 'Frostbite Pass', blurb: 'Snowfields, frozen river, pine forests',
     terrain: { amp: 21, bumps: 3.5, dunes: 0, river: 7, waterAbove: 1.3 },
     ground: { grass: ['#c4ced8', '#d6dee6'], dry: ['#b3bec8', '#c3ccd4'], mud: '#8a9298', bed: '#8fa6b8', rock: ['#5b6067', '#767c84'], road: '#9c988f' },
-    sky: { top: '#6d8096', mid: '#c3ccd5', bot: '#aeb8c2' }, fog: 0xb4bfca, fogNear: 200, fogFar: 1000,
+    sky: { top: '#6d8096', mid: '#c3ccd5', bot: '#aeb8c2' }, fog: 0xcfd6dc, fogNear: 200, fogFar: 1000,
     sun: { color: 0xe8f0ff, intensity: 1.7, dir: [-0.45, 0.55, 0.5] }, hemi: { sky: 0xd5dfea, ground: 0x8a939c, intensity: 0.6 },
     water: 'ice', trees: ['snowpine', 'snowfir', 'snowpine', 'bare'], treeCount: 820, house: 'alpine',
     rock: { tone: [0.95, 0.98, 1.04], top: '#e4ebf1', topAmount: 1.0, base: 0.4 },
@@ -46,10 +49,11 @@ export const THEMES = {
     dust: [0.92, 0.94, 0.97], trackMark: [0.55, 0.57, 0.6], clouds: { count: 40, opacity: 0.5, color: 0xdde3ea }, snowfall: true,
   },
   city: {
+    atmo: { turbidity: 6, rayleigh: 2.0, mie: 0.008, mieG: 0.8, gain: 0.9, envGain: 0.55, exposure: 1.0 },
     key: 'city', name: 'Old Town', blurb: 'Streets, squares and boulevards', city: true,
     terrain: { amp: 3, bumps: 0.6, dunes: 0, river: 0, waterAbove: -30 },
     ground: { grass: ['#4f5e30', '#66763a'], dry: ['#8d877c', '#9a948a'], mud: '#7a766e', bed: '#3b3626', rock: ['#5f5b53', '#7a756b'], road: '#6d6860' },
-    sky: { top: '#66788c', mid: '#b4b1a8', bot: '#8c877c' }, fog: 0xa9a79f, fogNear: 180, fogFar: 950,
+    sky: { top: '#66788c', mid: '#b4b1a8', bot: '#8c877c' }, fog: 0xbcc1c4, fogNear: 200, fogFar: 1000,
     sun: { color: 0xfff0d8, intensity: 2.4, dir: [-0.5, 0.7, 0.35] }, hemi: { sky: 0xd0d8e2, ground: 0x5a5448, intensity: 0.8 },
     water: 'water', trees: ['leaf', 'leaf', 'birch', 'pine'], treeCount: 420, house: 'euro',
     rock: { tone: [1.02, 1, 0.95], top: '#5a6040', topAmount: 0.4, base: 0.44 },

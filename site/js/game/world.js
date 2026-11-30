@@ -4,6 +4,7 @@ import { addRocks, treeSpecies, addGrassAndBushes, addHouse, addSandbags, addRoa
 import { waterNormals } from './textures.js';
 import { THEMES } from './themes.js';
 import { cityLayout, buildCity, cityWaypoint } from './city.js';
+import { makeSky } from './lighting.js';
 
 export const MAP = 900;          // metres, square
 const N = 300;                   // terrain grid cells per side (3 m)
@@ -257,19 +258,9 @@ export class World {
   }
 
   buildSky() {
-    const geo = new THREE.SphereGeometry(2200, 32, 16);
-    const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: { top: { value: new THREE.Color(this.theme.sky.top) }, mid: { value: new THREE.Color(this.theme.sky.mid) }, bot: { value: new THREE.Color(this.theme.sky.bot) }, sun: { value: new THREE.Vector3(...this.theme.sun.dir).normalize() } },
-      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun; varying vec3 vDir;
-        void main(){ float y = vDir.y; vec3 c = y > 0.0 ? mix(mid, top, smoothstep(0.0, 0.55, y)) : mix(mid, bot, smoothstep(0.0, -0.2, y));
-          float s = max(dot(vDir, sun), 0.0); c += vec3(1.0,0.75,0.45) * (pow(s, 600.0) * 3.0 + pow(s, 8.0) * 0.25);
-          gl_FragColor = vec4(c, 1.0); }`,
-    });
-    this.sky = new THREE.Mesh(geo, mat);
+    // physically based scattering sky (sun from the theme); the game positions it around the camera
+    const T = this.theme;
+    this.sky = makeSky(T.atmo, new THREE.Vector3(...T.sun.dir), T.ground.grass[0], { gain: T.atmo.gain });
     this.scene.add(this.sky);
   }
 
